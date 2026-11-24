@@ -89,6 +89,17 @@ test("confirm, listening, result and notice layouts fit", () => {
   assertFits(noticeLayout("Setup required", ["HL_PRIVATE_KEY in packages/server/.env", "Testnet USDC needs a mainnet deposit"]));
 });
 
+test("long messages wrap inside the panel instead of running off the lens", () => {
+  const r = resultLayout({ ok: false, title: "Rejected by Hyperliquid", lines: ["Testnet account not funded: claim mock USDC at the testnet faucet (needs a mainnet deposit)", "nothing was filled"] });
+  assertFits(r);
+  const panel = r.boxes.find((b) => b.name === "panel")!;
+  assert.ok(panel.content.split("\n").length >= 4, panel.content);
+  assert.ok(!panel.content.includes("..."), "fits without truncation");
+  const long = resultLayout({ ok: false, title: "x", lines: Array(10).fill("a fairly long line of words that keeps going and going") });
+  assertFits(long);
+  assert.ok(long.boxes.find((b) => b.name === "panel")!.content.endsWith("..."));
+});
+
 test("signature changes only when geometry changes", () => {
   const a = homeLayout({ account, selected: 0, watchOnly: false });
   const b = homeLayout({ account, selected: 2, watchOnly: false });

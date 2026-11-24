@@ -73,11 +73,33 @@ export function center(text: string, width: number): string {
   return " ".repeat(n) + t;
 }
 
-export function fit(text: string, width: number): string {
-  return text
-    .split("\n")
-    .map((l) => pxTruncate(l, width))
-    .join("\n");
+/** Word-wraps each paragraph to the pixel width, then caps the line count (last line gets "..."). */
+export function fit(text: string, width: number, maxLines = 99): string {
+  const out: string[] = [];
+  for (const para of text.split("\n")) {
+    if (getTextWidth(para) <= width) {
+      out.push(para);
+      continue;
+    }
+    let line = "";
+    for (const word of para.split(" ")) {
+      const next = line ? `${line} ${word}` : word;
+      if (getTextWidth(next) <= width) line = next;
+      else {
+        if (line) out.push(line);
+        line = getTextWidth(word) <= width ? word : pxTruncate(word, width);
+      }
+    }
+    if (line) out.push(line);
+  }
+  if (out.length > maxLines) {
+    const kept = out.slice(0, maxLines);
+    let last = kept[maxLines - 1]!;
+    while (last && getTextWidth(`${last}...`) > width) last = last.slice(0, -1);
+    kept[maxLines - 1] = `${last.trimEnd()}...`;
+    return kept.join("\n");
+  }
+  return out.join("\n");
 }
 
 /** The invisible full-screen box that receives every tap, swipe and press. */
@@ -151,15 +173,15 @@ export function homeLayout(input: HomeInput): Layout {
   return { page: "home", boxes };
 }
 
-function panel(lines: string, color = 4): TextBox {
-  const b: TextBox = { id: 2, name: "panel", x: 8, y: 42, w: SCREEN_W - 16, h: 150, color, border: 2, radius: 8, pad: 10, content: "" };
-  b.content = fit(lines, innerWidth(b));
+function panel(lines: string, color = 4, h = 150): TextBox {
+  const b: TextBox = { id: 2, name: "panel", x: 8, y: 42, w: SCREEN_W - 16, h, color, border: 2, radius: 8, pad: 10, content: "" };
+  b.content = fit(lines, innerWidth(b), Math.floor((h - 24) / LINE_H));
   return b;
 }
 
 function subline(text: string): TextBox {
   const b: TextBox = { id: 3, name: "sub", x: 0, y: 200, w: SCREEN_W, h: 48, color: 2, border: 0, radius: 0, pad: 4, content: "" };
-  b.content = fit(text, innerWidth(b));
+  b.content = fit(text, innerWidth(b), 1);
   return b;
 }
 
@@ -230,8 +252,7 @@ export function resultLayout(r: ResultInput): Layout {
 
 /** Setup-required and error notices. Never hides what is missing. */
 export function noticeLayout(title: string, lines: string[], hint = "tap to retry   2x exit"): Layout {
-  const b = panel([title.toUpperCase(), ...lines].join("\n"), 4);
-  b.h = 200;
+  const b = panel([title.toUpperCase(), ...lines].join("\n"), 4, 200);
   return {
     page: "notice",
     boxes: [header("HELIOS", "testnet"), b, footer(hint), captureBox()],

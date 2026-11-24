@@ -17,6 +17,7 @@
     "simulate": "evenhub-simulator http://localhost:8787 --automation-port 9898"
   },
   "devDependencies": {
+    "@evenrealities/evenhub-simulator": "0.9.5",
     "typescript": "5.9.3"
   }
 }

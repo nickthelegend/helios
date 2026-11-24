@@ -1,0 +1,19 @@
+{
+  "name": "@helios/glasses",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit -p . && vite build",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node -e \"process.exit(0)\"",
+    "pack": "vite build && evenhub pack app.json dist -o helios.ehpk"
+  },
+  "dependencies": {
+    "@evenrealities/even_hub_sdk": "0.0.16",
+    "@helios/core": "workspace:*"
+  },
+  "devDependencies": {
+    "vite": "^7.1.12"
+  }
+}

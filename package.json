@@ -1,0 +1,20 @@
+{
+  "name": "helios",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Hyperliquid testnet positions and one-tap closes on Even Realities G2 glasses",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=23.6" },
+  "scripts": {
+    "build": "pnpm --filter @helios/glasses build",
+    "test": "pnpm -r --workspace-concurrency=1 test",
+    "test:live": "pnpm --filter @helios/server test:live",
+    "start": "pnpm --filter @helios/server start",
+    "typecheck": "pnpm -r typecheck",
+    "simulate": "evenhub-simulator http://localhost:8787 --automation-port 9898"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

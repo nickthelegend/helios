@@ -1,0 +1,227 @@
+import { getTextWidth, pxTruncate } from "@evenrealities/pretext";
+import type { AccountView, OrderPlan, Position } from "./types.ts";
+import { fmtPct, fmtPx, fmtSignedUsd, fmtSize, fmtUsd } from "./format.ts";
+
+/**
+ * Pure HUD layouts for the G2 display (576 x 288, 4-bit green, one LVGL font,
+ * 27 px line height). Every page is a list of text containers; the glasses app
+ * diffs them and only rebuilds when geometry changes.
+ */
+
+export const SCREEN_W = 576;
+export const SCREEN_H = 288;
+export const LINE_H = 27;
+
+export interface TextBox {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** 0-4, 4 is brightest. */
+  color: number;
+  border: number;
+  radius: number;
+  pad: number;
+  content: string;
+  capture?: boolean;
+}
+
+export interface Layout {
+  page: "home" | "listening" | "thinking" | "confirm" | "result" | "notice";
+  boxes: TextBox[];
+}
+
+const SPACE_W = getTextWidth(" ");
+
+/** Inner text width of a box, minus a small guard so a line never wraps by one pixel. */
+export function innerWidth(b: Pick<TextBox, "w" | "pad" | "border">): number {
+  return b.w - 2 * (b.pad + b.border) - 6;
+}
+
+/** "left ............ right" filled with spaces to the pixel. */
+export function spread(left: string, right: string, width: number): string {
+  const rw = getTextWidth(right);
+  const l = pxTruncate(left, Math.max(0, width - rw - SPACE_W * 2));
+  const gap = width - getTextWidth(l) - rw;
+  const n = Math.max(1, Math.floor(gap / SPACE_W));
+  return l + " ".repeat(n) + right;
+}
+
+/** Centers a line with leading spaces. */
+export function center(text: string, width: number): string {
+  const t = pxTruncate(text, width);
+  const n = Math.max(0, Math.floor((width - getTextWidth(t)) / 2 / SPACE_W));
+  return " ".repeat(n) + t;
+}
+
+export function fit(text: string, width: number): string {
+  return text
+    .split("\n")
+    .map((l) => pxTruncate(l, width))
+    .join("\n");
+}
+
+/** The invisible full-screen box that receives every tap, swipe and press. */
+function captureBox(): TextBox {
+  return { id: 9, name: "input", x: 0, y: 0, w: SCREEN_W, h: SCREEN_H, color: 0, border: 0, radius: 0, pad: 0, content: " ", capture: true };
+}
+
+function header(left: string, right: string): TextBox {
+  const b: TextBox = { id: 1, name: "hdr", x: 0, y: 0, w: SCREEN_W, h: 36, color: 3, border: 0, radius: 0, pad: 4, content: "" };
+  b.content = spread(left, right, innerWidth(b));
+  return b;
+}
+
+function footer(text: string): TextBox {
+  const b: TextBox = { id: 8, name: "foot", x: 0, y: 252, w: SCREEN_W, h: 36, color: 2, border: 0, radius: 0, pad: 4, content: "" };
+  b.content = center(text, innerWidth(b));
+  return b;
+}
+
+export interface HomeInput {
+  account: AccountView | null;
+  selected: number;
+  watchOnly: boolean;
+  /** A short line shown above the footer, e.g. "Refreshed 12:04:31". */
+  note?: string;
+}
+
+const ROWS = 3;
+
+export function positionLines(p: Position, selected: boolean, width: number): string {
+  const cursor = selected ? "▶ " : "    ";
+  const lev = p.leverage ? ` ${p.leverage}x` : "";
+  const l1 = spread(`${cursor}${p.coin} ${p.side.toUpperCase()}${lev}`, fmtSignedUsd(p.unrealizedPnl), width);
+  const l2 = spread(`    ${fmtSize(p.sizeRaw)} @ ${fmtPx(p.entryPx)}  ·  mark ${fmtPx(p.markPx)}`, fmtPct(p.roe), width);
+  return `${l1}\n${l2}`;
+}
+
+export function homeLayout(input: HomeInput): Layout {
+  const { account, watchOnly } = input;
+  const mode = watchOnly ? "HELIOS · WATCH" : "HELIOS · TESTNET";
+  const positions = account?.positions ?? [];
+  const upnl = positions.reduce((s, p) => s + p.unrealizedPnl, 0);
+  const right = account ? `${fmtUsd(account.accountValue)}  ${fmtSignedUsd(upnl)}` : "loading";
+  const boxes: TextBox[] = [header(mode, right)];
+
+  const sel = Math.min(Math.max(0, input.selected), Math.max(0, positions.length - 1));
+  const start = Math.min(Math.max(0, sel - 1), Math.max(0, positions.length - ROWS));
+  for (let i = 0; i < ROWS; i++) {
+    const row: TextBox = { id: 2 + i, name: `row${i}`, x: 0, y: 40 + i * 64, w: SCREEN_W, h: 62, color: 2, border: 0, radius: 0, pad: 4, content: " " };
+    const p = positions[start + i];
+    if (p) {
+      const isSel = start + i === sel;
+      row.color = isSel ? 4 : 2;
+      row.content = positionLines(p, isSel, innerWidth(row));
+    } else if (i === 0 && account) {
+      row.color = 3;
+      row.content = center("No open positions", innerWidth(row)) + "\n" + center('hold and say "long 20 dollars of ETH"', innerWidth(row));
+    } else if (i === 0 && !account) {
+      row.content = center("Reading Hyperliquid testnet…", innerWidth(row));
+    }
+    boxes.push(row);
+  }
+  const count = positions.length > ROWS ? `${sel + 1}/${positions.length}  ` : "";
+  const hint = watchOnly
+    ? `${count}watch-only · ▲▼ pick · 2x exit`
+    : positions.length
+      ? `${count}hold ● speak   tap: close half   2x exit`
+      : "hold ● speak   2x exit";
+  boxes.push(footer(input.note ? `${input.note}  ·  ${hint}` : hint));
+  boxes.push(captureBox());
+  return { page: "home", boxes };
+}
+
+function panel(lines: string, color = 4): TextBox {
+  const b: TextBox = { id: 2, name: "panel", x: 8, y: 42, w: SCREEN_W - 16, h: 150, color, border: 2, radius: 8, pad: 10, content: "" };
+  b.content = fit(lines, innerWidth(b));
+  return b;
+}
+
+function subline(text: string): TextBox {
+  const b: TextBox = { id: 3, name: "sub", x: 0, y: 200, w: SCREEN_W, h: 48, color: 2, border: 0, radius: 0, pad: 4, content: "" };
+  b.content = fit(text, innerWidth(b));
+  return b;
+}
+
+export function listeningLayout(seconds: number): Layout {
+  return {
+    page: "listening",
+    boxes: [
+      header("HELIOS · LISTENING", `${seconds.toFixed(1)}s`),
+      panel(`\n${center("●  listening", SCREEN_W - 50)}\n${center("release to send", SCREEN_W - 50)}`),
+      subline(center('"close half the long"  ·  "yes"  ·  "no"', SCREEN_W - 14)),
+      footer("release to send"),
+      captureBox(),
+    ],
+  };
+}
+
+export function thinkingLayout(heard: string | null): Layout {
+  return {
+    page: "thinking",
+    boxes: [
+      header("HELIOS", "working"),
+      panel(`\n${center(heard ? "reading order…" : "transcribing…", SCREEN_W - 50)}`, 3),
+      subline(heard ? `heard "${heard}"` : " "),
+      footer("one moment"),
+      captureBox(),
+    ],
+  };
+}
+
+export function confirmLayout(plan: OrderPlan, heard: string | null, secondsLeft: number): Layout {
+  const w = SCREEN_W - 16 - 2 * 12 - 6;
+  const lines = [
+    plan.headline.toUpperCase(),
+    `${plan.isBuy ? "BUY" : "SELL"} ${plan.size} ${plan.coin}${plan.reduceOnly ? " · reduce-only" : ""}`,
+    spread(`worst ${fmtPx(Number(plan.limitPx))}`, `≈ ${fmtUsd(plan.notionalUsd)}`, w),
+    spread(`mark ${fmtPx(plan.markPx)}`, "testnet", w),
+  ].join("\n");
+  return {
+    page: "confirm",
+    boxes: [
+      header("CONFIRM ORDER", `${Math.max(0, Math.ceil(secondsLeft))}s`),
+      panel(lines),
+      subline(heard ? `heard "${heard}"` : "from tap"),
+      footer("tap = YES    2x = NO    hold: say yes"),
+      captureBox(),
+    ],
+  };
+}
+
+export interface ResultInput {
+  ok: boolean;
+  title: string;
+  lines: string[];
+}
+
+export function resultLayout(r: ResultInput): Layout {
+  return {
+    page: "result",
+    boxes: [
+      header(r.ok ? "HELIOS · DONE" : "HELIOS · NOT SENT", "testnet"),
+      panel([r.title.toUpperCase(), ...r.lines].join("\n"), r.ok ? 4 : 3),
+      subline(" "),
+      footer("tap to go back"),
+      captureBox(),
+    ],
+  };
+}
+
+/** Setup-required and error notices. Never hides what is missing. */
+export function noticeLayout(title: string, lines: string[], hint = "tap to retry   2x exit"): Layout {
+  const b = panel([title.toUpperCase(), ...lines].join("\n"), 4);
+  b.h = 200;
+  return {
+    page: "notice",
+    boxes: [header("HELIOS", "testnet"), b, footer(hint), captureBox()],
+  };
+}
+
+/** Geometry signature: if it changes the glasses page must be rebuilt, otherwise text is upgraded in place. */
+export function layoutSignature(l: Layout): string {
+  return l.boxes.map((b) => [b.id, b.x, b.y, b.w, b.h, b.border, b.radius, b.pad, b.capture ? 1 : 0].join(",")).join("|");
+}

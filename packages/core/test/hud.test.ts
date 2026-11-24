@@ -1,0 +1,98 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { getTextWidth, measureTextWrap } from "@evenrealities/pretext";
+import { confirmLayout, homeLayout, innerWidth, layoutSignature, listeningLayout, noticeLayout, resultLayout, spread, SCREEN_H, SCREEN_W, type Layout } from "../src/hud.ts";
+import { buildClosePlan } from "../src/order.ts";
+import { fmtPct, fmtPx, fmtSignedUsd, fmtUsd } from "../src/format.ts";
+import type { AccountView, Position } from "../src/types.ts";
+
+const pos = (coin: string, side: "long" | "short", size: string, entry: number, mark: number, pnl: number): Position => ({
+  coin, side, size: Number(size), sizeRaw: size, entryPx: entry, markPx: mark, unrealizedPnl: pnl, roe: pnl / 100, leverage: 5, liquidationPx: null,
+});
+const account: AccountView = {
+  address: "0x0000000000000000000000000000000000000001",
+  accountValue: 10234.56,
+  withdrawable: 9000,
+  positions: [pos("BTC", "long", "0.01", 58000, 59191, 11.91), pos("ETH", "short", "0.2", 3500, 3412.37, 17.53), pos("SOL", "long", "1.37", 150, 142.12, -10.8), pos("HYPE", "long", "3", 20, 21, 3)],
+};
+
+/** Every layout must stay on screen, obey SDK limits, and never wrap a line it did not mean to. */
+function assertFits(l: Layout) {
+  const captures = l.boxes.filter((b) => b.capture);
+  assert.equal(captures.length, 1, "exactly one event-capture container");
+  assert.ok(l.boxes.length <= 8, "at most 8 text containers");
+  const ids = new Set(l.boxes.map((b) => b.id));
+  assert.equal(ids.size, l.boxes.length, "unique container ids");
+  for (const b of l.boxes) {
+    assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= SCREEN_W && b.y + b.h <= SCREEN_H, `${b.name} on screen`);
+    assert.ok(b.name.length <= 16, `${b.name} name <= 16 chars`);
+    assert.ok(b.content.length > 0 && b.content.length <= 1000, `${b.name} content length`);
+    assert.ok(b.color >= 0 && b.color <= 4);
+    if (b.capture) continue;
+    const inner = b.w - 2 * (b.pad + b.border);
+    const lines = b.content.split("\n");
+    const m = measureTextWrap(b.content, inner);
+    assert.equal(m.lineCount, lines.length, `${b.name} does not soft-wrap: ${JSON.stringify(b.content)}`);
+    assert.ok(m.height <= b.h - 2 * (b.pad + b.border) + 2, `${b.name} text height ${m.height} fits ${b.h}`);
+  }
+}
+
+test("formatters", () => {
+  assert.equal(fmtPx(59191.4), "59,191");
+  assert.equal(fmtPx(3412.37), "3,412.4");
+  assert.equal(fmtPx(142.12), "142.1");
+  assert.equal(fmtPx(1.5), "1.5");
+  assert.equal(fmtUsd(10234.56), "$10,235");
+  assert.equal(fmtUsd(12.3), "$12.30");
+  assert.equal(fmtSignedUsd(-4.1), "-$4.10");
+  assert.equal(fmtSignedUsd(0), "$0.00");
+  assert.equal(fmtPct(0.021), "+2.1%");
+});
+
+test("spread right-aligns to the pixel", () => {
+  const s = spread("BTC LONG", "+$12.30", 500);
+  assert.ok(getTextWidth(s) <= 500);
+  assert.ok(getTextWidth(s) > 490);
+});
+
+test("home layout fits, shows the selected row brightest, windows long books", () => {
+  for (let sel = 0; sel < account.positions.length; sel++) {
+    const l = homeLayout({ account, selected: sel, watchOnly: false });
+    assertFits(l);
+    const rows = l.boxes.filter((b) => b.name.startsWith("row"));
+    const bright = rows.filter((r) => r.color === 4);
+    assert.equal(bright.length, 1);
+    assert.match(bright[0]!.content, new RegExp(`▶ ${account.positions[sel]!.coin}`));
+  }
+  const hdr = homeLayout({ account, selected: 0, watchOnly: false }).boxes[0]!;
+  assert.match(hdr.content, /^HELIOS · TESTNET\s+\$10,235\s+\+\$21\.64$/);
+});
+
+test("home empty, loading and watch-only states fit", () => {
+  assertFits(homeLayout({ account: { ...account, positions: [] }, selected: 0, watchOnly: false }));
+  assertFits(homeLayout({ account: null, selected: 0, watchOnly: false }));
+  const w = homeLayout({ account, selected: 0, watchOnly: true });
+  assertFits(w);
+  assert.match(w.boxes[0]!.content, /WATCH/);
+  assert.match(w.boxes.find((b) => b.name === "foot")!.content, /watch-only/);
+});
+
+test("confirm, listening, result and notice layouts fit", () => {
+  const plan = buildClosePlan(account.positions[0]!, { index: 3, name: "BTC", szDecimals: 5, maxLeverage: 40, markPx: 59191 }, 0.5);
+  const c = confirmLayout(plan, "close half the long", 29.2);
+  assertFits(c);
+  assert.match(c.boxes[0]!.content, /CONFIRM ORDER\s+30s/);
+  assert.match(c.boxes[1]!.content, /CLOSE 50% OF BTC LONG\nSELL 0.005 BTC · reduce-only/);
+  assertFits(listeningLayout(1.25));
+  assertFits(resultLayout({ ok: true, title: "Filled", lines: ["sold 0.005 BTC @ 59,180", "oid 41234567890"] }));
+  assertFits(resultLayout({ ok: false, title: "Rejected", lines: ["a very long exchange error message that would otherwise run off the edge of the glasses"] }));
+  assertFits(noticeLayout("Setup required", ["HL_PRIVATE_KEY in packages/server/.env", "Testnet USDC needs a mainnet deposit"]));
+});
+
+test("signature changes only when geometry changes", () => {
+  const a = homeLayout({ account, selected: 0, watchOnly: false });
+  const b = homeLayout({ account, selected: 2, watchOnly: false });
+  assert.equal(layoutSignature(a), layoutSignature(b));
+  assert.notEqual(layoutSignature(a), layoutSignature(listeningLayout(0)));
+  assert.ok(innerWidth({ w: 576, pad: 4, border: 0 }) < 576);
+});

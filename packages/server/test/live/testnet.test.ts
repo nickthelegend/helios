@@ -58,12 +58,31 @@ test("signed order reaches the testnet matching engine", { skip: !config.private
     if (acct.accountValue === 0) {
       // Unfunded: the exchange verified the signature and looked up the account.
       assert.match(err.message, /does not exist/i);
+      // Hyperliquid recovers the signer from the signature: our own address
+      // in the reply proves the action hash and EIP-712 signature were valid.
+      assert.ok(err.message.toLowerCase().includes(hl.signer!.toLowerCase()), err.message);
       assert.match(err.hud, /not funded/);
       console.log(`  BLOCKED (unfunded): exchange replied "${err.message}"`);
     } else {
       throw err;
     }
   }
+});
+
+test("signed entry + stop-loss trigger group reaches the exchange with a valid signature", { skip: !config.privateKey && "Setup required: HL_PRIVATE_KEY" }, async () => {
+  const market = await hl.market();
+  const btc = market.get("BTC")!;
+  const parsed = parseSignal(`BTC long 0.001 SL ${Math.round(btc.markPx * 0.95)} TP ${Math.round(btc.markPx * 1.05)}`, [...market.keys()], 20);
+  assert.ok(parsed && parsed.ok);
+  const plan = buildSignalPlan(parsed.signal, btc);
+  assert.equal(plan.triggers.length, 2);
+  const acct = await hl.account((config.accountAddress ?? hl.signer)!, market);
+  if (acct.accountValue > 0) return; // funded accounts are covered by the open/close test; don't leave a BTC position here
+  await assert.rejects(hl.place(plan), (err: Error) => {
+    assert.ok(err.message.toLowerCase().includes(hl.signer!.toLowerCase()), err.message);
+    console.log(`  normalTpsl group signed by ${hl.signer}; exchange: "${err.message}"`);
+    return true;
+  });
 });
 
 test("Telegram signal to priced proposal against live marks", async () => {

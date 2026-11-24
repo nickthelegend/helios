@@ -15,7 +15,9 @@ function typeOf(env?: { eventType?: OsEventTypeList }): OsEventTypeList | null {
 }
 
 async function connectGlasses(): Promise<EvenAppBridge | null> {
-  // Outside the Even app / simulator there is no bridge; the phone UI still works.
+  // Outside the Even app / simulator there is no native bridge; the phone UI still works.
+  const host = (window as unknown as { flutter_inappwebview?: { callHandler?: unknown } }).flutter_inappwebview;
+  if (typeof host?.callHandler !== "function") return null;
   const timeout = new Promise<null>((r) => setTimeout(() => r(null), 2500));
   return Promise.race([waitForEvenAppBridge(), timeout]);
 }

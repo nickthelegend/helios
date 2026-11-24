@@ -1,0 +1,21 @@
+{
+  "name": "@helios/server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test test/unit/*.test.ts",
+    "test:live": "node --test --test-concurrency=1 test/live/*.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@helios/core": "workspace:*",
+    "@nktkas/hyperliquid": "0.33.3",
+    "@anthropic-ai/sdk": "1.13.0",
+    "viem": "2.58.6"
+  },
+  "devDependencies": {
+    "@types/node": "^24"
+  }
+}

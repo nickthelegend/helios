@@ -42,7 +42,7 @@ export function parseSignal(raw: string, knownCoins: readonly string[], defaultU
 
   let usd: number | null = null;
   let size: number | null = null;
-  const usdM = lower.match(/(?:^|\s)\$(\d+(?:\.\d+)?)\b(?!\s*(?:sl|tp))/) ?? lower.match(/\b(\d+(?:\.\d+)?) ?(?:usd|usdc|dollars?)\b/);
+  const usdM = lower.match(/(?<!\b(?:sl|tp\d?|stop(?: ?loss)?|target|tgt|entry|at|price)\s*[:=@-]?\s*)(?<![@\d.,])\$(\d+(?:\.\d+)?)\b/) ?? lower.match(/\b(\d+(?:\.\d+)?) ?(?:usd|usdc|dollars?)\b/);
   if (usdM) usd = Number(usdM[1]);
   const coinLower = coin.toLowerCase();
   const sizeAfter = lower.match(new RegExp(`\\b(?:long|short|buy|sell)\\s+(?:${coinLower}\\s+)?(\\d*\\.?\\d+)\\b(?!\\s*(?:usd|usdc|dollars?|%|x\\b))`));

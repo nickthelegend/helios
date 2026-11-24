@@ -39,6 +39,17 @@ test("common channel formats", () => {
   assert.equal(c.takeProfit, 68500);
 });
 
+test("a dollar size next to SL/TP tags is the size, a dollar stop is the stop", () => {
+  const s = ok("🟢 #ETH long $25 SL 1600 TP 1800");
+  assert.equal(s.usd, 25);
+  assert.equal(s.defaultSize, false);
+  assert.equal(s.stopLoss, 1600);
+  const t = ok("BTC long SL $64000");
+  assert.equal(t.stopLoss, 64000);
+  assert.equal(t.usd, 20);
+  assert.equal(t.defaultSize, true);
+});
+
 test("no size in the post uses the configured default, flagged", () => {
   const s = ok("ETH long, stop loss 3300");
   assert.equal(s.usd, 20);

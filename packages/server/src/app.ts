@@ -188,6 +188,7 @@ export class HeliosApp {
 
   /** Text (spoken, typed) to either an action or a priced proposal. */
   async interpret(text: string, selected: string | null, source: Source) {
+    const shown = source === "tap" ? null : text;
     const snap = await this.refresh();
     const coins = [...snap.market.keys()];
     const positions = snap.account?.positions ?? [];
@@ -195,25 +196,27 @@ export class HeliosApp {
     let parser = "rules";
     if (intent === null) {
       if (!this.d.llm) {
-        return { heard: text, intent: null, reason: "Didn't catch that. Setup required: ANTHROPIC_API_KEY for free-form speech" };
+        return { heard: shown, intent: null, reason: "Didn't catch that. Setup required: ANTHROPIC_API_KEY for free-form speech" };
       }
       try {
         intent = await this.d.llm.parse(text, positions, coins);
         parser = "claude";
       } catch (err) {
-        return { heard: text, intent: null, reason: `Intent error: ${(err as Error).message.slice(0, 70)}` };
+        return { heard: shown, intent: null, reason: `Intent error: ${(err as Error).message.slice(0, 70)}` };
       }
     }
-    if (intent.action === "unknown") return { heard: text, intent, parser, reason: intent.reason };
+    if (intent.action === "unknown") return { heard: shown, intent, parser, reason: intent.reason };
     if (intent.action === "confirm" || intent.action === "cancel" || intent.action === "refresh") {
-      return { heard: text, intent, parser };
+      return { heard: shown, intent, parser };
     }
-    if (this.watchOnly) return { heard: text, intent, parser, reason: "Watch-only. Setup required: HL_PRIVATE_KEY to trade" };
+    if (this.watchOnly) return { heard: shown, intent, parser, reason: "Watch-only. Setup required: HL_PRIVATE_KEY to trade" };
     const r = planFromIntent(intent, positions, snap.market, selected, resolveTarget, this.tradeOpts());
-    if (!r.ok) return { heard: text, intent, parser, reason: r.reason };
+    if (!r.ok) return { heard: shown, intent, parser, reason: r.reason };
     const p = this.proposals.add({ plan: r.plan, source, heard: source === "tap" ? null : text, channel: null, defaultSize: false, drift: null });
     this.note("proposal", `${r.plan.headline} (${source}, ${parser})`);
-    return { heard: text, intent, parser, proposal: this.view(p) };
+    // Any Helios client (phone, script, second device) puts its proposal on the lens.
+    this.broadcast("proposal", this.view(p));
+    return { heard: shown, intent, parser, proposal: this.view(p) };
   }
 
   /** A trade call from a Telegram channel (or pasted by hand) becomes a pending proposal. */

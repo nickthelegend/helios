@@ -28,9 +28,26 @@ export interface TextBox {
   capture?: boolean;
 }
 
+/**
+ * Big type the text font cannot do: the glasses app draws `text` onto a canvas
+ * and sends it as image data. Image containers are at most 288 x 144, so a
+ * full-width banner is two halves of one drawing.
+ */
+export interface ImageBox {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Banner text and which slice of the 576 px drawing this box shows. */
+  banner: { text: string; sub: string; sliceX: number; fullW: number };
+}
+
 export interface Layout {
-  page: "home" | "listening" | "thinking" | "confirm" | "result" | "notice";
+  page: "home" | "listening" | "thinking" | "confirm" | "signal" | "result" | "notice";
   boxes: TextBox[];
+  images?: ImageBox[];
 }
 
 const SPACE_W = getTextWidth(" ");
@@ -221,7 +238,56 @@ export function noticeLayout(title: string, lines: string[], hint = "tap to retr
   };
 }
 
+export interface SignalCard {
+  channel: string;
+  plan: OrderPlan;
+  stopPx: string | null;
+  takePx: string | null;
+  defaultSize: boolean;
+  /** Mark vs the channel's entry, as a fraction; null when the post had no entry. */
+  drift: number | null;
+  secondsLeft: number;
+}
+
+/** The Telegram signal card: the order in huge type, the risk lines under it. */
+export function signalLayout(c: SignalCard): Layout {
+  const { plan } = c;
+  const big = `${plan.coin} ${plan.side.toUpperCase()} ${plan.size}`;
+  const sub = `${plan.isBuy ? "BUY" : "SELL"} · ≈ ${fmtUsd(plan.notionalUsd)} · mark ${fmtPx(plan.markPx)}`;
+  const images: ImageBox[] = [0, 1].map((i) => ({
+    id: 20 + i,
+    name: `big${i}`,
+    x: i * 288,
+    y: 38,
+    w: 288,
+    h: 144,
+    banner: { text: big, sub, sliceX: i * 288, fullW: SCREEN_W },
+  }));
+  const risk = [
+    c.stopPx ? `SL ${fmtPx(Number(c.stopPx))}` : "no stop-loss",
+    c.takePx ? `TP ${fmtPx(Number(c.takePx))}` : null,
+    c.defaultSize ? "size: your default" : null,
+    c.drift !== null ? `entry drift ${fmtPct(c.drift)}` : null,
+  ]
+    .filter(Boolean)
+    .join("  ·  ");
+  const riskBox: TextBox = { id: 3, name: "risk", x: 0, y: 188, w: SCREEN_W, h: 62, color: 4, border: 0, radius: 0, pad: 4, content: "" };
+  riskBox.content = center(risk, innerWidth(riskBox)) + "\n" + center(`worst fill ${fmtPx(Number(plan.limitPx))} · testnet`, innerWidth(riskBox));
+  return {
+    page: "signal",
+    boxes: [
+      header(`TELEGRAM · ${c.channel}`, `${Math.max(0, Math.ceil(c.secondsLeft))}s`),
+      riskBox,
+      footer('say "yes" or tap = SEND    2x = SKIP'),
+      captureBox(),
+    ],
+    images,
+  };
+}
+
 /** Geometry signature: if it changes the glasses page must be rebuilt, otherwise text is upgraded in place. */
 export function layoutSignature(l: Layout): string {
-  return l.boxes.map((b) => [b.id, b.x, b.y, b.w, b.h, b.border, b.radius, b.pad, b.capture ? 1 : 0].join(",")).join("|");
+  const t = l.boxes.map((b) => [b.id, b.x, b.y, b.w, b.h, b.border, b.radius, b.pad, b.capture ? 1 : 0].join(","));
+  const i = (l.images ?? []).map((b) => ["img", b.id, b.x, b.y, b.w, b.h].join(","));
+  return [...t, ...i].join("|");
 }

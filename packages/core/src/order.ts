@@ -70,6 +70,9 @@ export function buildClosePlan(
     fraction,
     reduceOnly: true,
     wire: { a: asset.index, b: isBuy, p: limitPx, s: size, r: true, t: { limit: { tif: "Ioc" } } },
+    triggers: [],
+    stopPx: null,
+    takePx: null,
     headline: `Close ${pctLabel(fraction)} of ${position.coin} ${position.side}`,
     detail: `${isBuy ? "BUY" : "SELL"} ${size} ${position.coin} · reduce-only · worst ${fmtPx(Number(limitPx))}`,
   };
@@ -107,6 +110,9 @@ export function buildOpenPlan(
     fraction: null,
     reduceOnly: false,
     wire: { a: asset.index, b: isBuy, p: limitPx, s: size, r: false, t: { limit: { tif: "Ioc" } } },
+    triggers: [],
+    stopPx: null,
+    takePx: null,
     headline: `Open ${coin} ${side} · $${Math.round(notionalUsd)}`,
     detail: `${isBuy ? "BUY" : "SELL"} ${size} ${coin} · IOC · worst ${fmtPx(Number(limitPx))}`,
   };

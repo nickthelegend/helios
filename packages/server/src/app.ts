@@ -15,10 +15,10 @@ import {
   type OrderPlan,
 } from "@helios/core";
 import { setupGaps, type Config } from "./env.ts";
-import { HlError, TESTNET_APP, TESTNET_FAUCET, type Hyperliquid } from "./hl.ts";
+import { fundLine, HlError, TESTNET_APP, TESTNET_FAUCET, type Hyperliquid } from "./hl.ts";
 import type { IntentLlm } from "./llm.ts";
 import type { Whisper } from "./stt.ts";
-import type { ChannelPost, TelegramChannel } from "./telegram.ts";
+import { outcomeText, shouldReply, TELEGRAM_SETUP, type ChannelPost, type ChatKind, type Outcome, type TelegramChannel } from "./telegram.ts";
 
 export type Source = "voice" | "typed" | "tap" | "telegram" | "pasted";
 
@@ -30,6 +30,8 @@ export interface Proposal {
   channel: string | null;
   defaultSize: boolean;
   drift: number | null;
+  /** The Telegram message this call came from, so the outcome can be posted under it. */
+  origin?: { chatId: number; messageId: number; kind: ChatKind } | null;
   createdAt: number;
   expiresAt: number;
 }
@@ -39,9 +41,11 @@ export class ProposalStore {
   private readonly items = new Map<string, Proposal>();
   private readonly ttlMs: number;
   private readonly now: () => number;
-  constructor(ttlMs: number, now: () => number = Date.now) {
+  private readonly onExpire: (p: Proposal) => void;
+  constructor(ttlMs: number, now: () => number = Date.now, onExpire: (p: Proposal) => void = () => {}) {
     this.ttlMs = ttlMs;
     this.now = now;
+    this.onExpire = onExpire;
   }
 
   add(p: Omit<Proposal, "id" | "createdAt" | "expiresAt">): Proposal {
@@ -57,12 +61,18 @@ export class ProposalStore {
     const p = this.items.get(id);
     if (!p) return { ok: false, reason: "Order expired or already sent" };
     this.items.delete(id);
-    if (this.now() > p.expiresAt) return { ok: false, reason: "Confirmation window passed: order not sent" };
+    if (this.now() > p.expiresAt) {
+      this.onExpire(p);
+      return { ok: false, reason: "Confirmation window passed: order not sent" };
+    }
     return { ok: true, proposal: p };
   }
 
-  cancel(id: string): boolean {
-    return this.items.delete(id);
+  /** Removes the proposal; returns it, or null when it was already gone. */
+  cancel(id: string): Proposal | null {
+    const p = this.items.get(id) ?? null;
+    this.items.delete(id);
+    return p;
   }
 
   latest(): Proposal | null {
@@ -72,9 +82,15 @@ export class ProposalStore {
     return best;
   }
 
-  private sweep(): void {
+  /** Drops expired proposals and reports each one once. */
+  sweep(): void {
     const t = this.now();
-    for (const [id, p] of this.items) if (t > p.expiresAt) this.items.delete(id);
+    for (const [id, p] of this.items) {
+      if (t > p.expiresAt) {
+        this.items.delete(id);
+        this.onExpire(p);
+      }
+    }
   }
 }
 
@@ -114,8 +130,29 @@ export class HeliosApp {
 
   constructor(d: Deps) {
     this.d = d;
-    this.proposals = new ProposalStore(d.config.proposalTtlMs);
+    this.proposals = new ProposalStore(d.config.proposalTtlMs, Date.now, (p) => this.onExpired(p));
     this.log = d.log ?? ((l) => console.log(l));
+  }
+
+  /** Sweeps expired proposals every second so Telegram hears about them. Returns a stop function. */
+  startTimers(): () => void {
+    const t = setInterval(() => this.proposals.sweep(), 1000);
+    t.unref();
+    return () => clearInterval(t);
+  }
+
+  private onExpired(p: Proposal): void {
+    this.note("expired", `${p.plan.headline}: no answer in time, nothing sent`);
+    this.tell(p.origin, { kind: "expired", headline: p.plan.headline });
+  }
+
+  /** Posts an outcome under the Telegram message a call came from, when the reply policy allows it. */
+  private tell(origin: Proposal["origin"], o: Outcome): void {
+    const tg = this.d.telegram;
+    if (!origin || !tg || !shouldReply(origin.kind, tg.replies)) return;
+    void tg.reply(origin.chatId, origin.messageId, outcomeText(o)).then((ok) => {
+      if (!ok && tg.lastReplyError) this.note("telegram", `reply failed: ${tg.lastReplyError}`);
+    });
   }
 
   /** Whose positions are shown. A signing key wins; watch mode is read-only. */
@@ -152,6 +189,8 @@ export class HeliosApp {
     const gaps = setupGaps(this.d.config);
     const snap = await this.refresh();
     const pending = this.proposals.latest();
+    const unfunded = !this.watchOnly && snap.account !== null && snap.account.accountValue === 0 && snap.account.positions.length === 0;
+    const tg = this.d.telegram;
     return {
       network: "testnet",
       mode: this.watchOnly ? (this.address ? "watch" : "setup") : "trade",
@@ -159,10 +198,14 @@ export class HeliosApp {
       signer: this.d.hl.signer,
       account: snap.account,
       setup: gaps,
-      unfunded: !this.watchOnly && snap.account !== null && snap.account.accountValue === 0 && snap.account.positions.length === 0,
+      unfunded,
+      funding: unfunded && this.address ? { address: this.address, line: fundLine(this.address), faucet: TESTNET_FAUCET } : null,
+      signing: this.d.hl.signer ? { checked: this.d.hl.signing.signed, lastRecovered: this.d.hl.signing.lastRecovered } : null,
       faucet: TESTNET_FAUCET,
       explorer: this.address ? `${TESTNET_APP}/explorer/address/${this.address}` : null,
-      telegram: this.d.telegram?.status ?? { state: "setup", message: "Setup required: TELEGRAM_BOT_TOKEN (Nick creates a bot with @BotFather and adds it to a channel)" },
+      telegram: tg?.status ?? { state: "setup", message: TELEGRAM_SETUP },
+      telegramReplies: tg?.replies ?? "off",
+      telegramReplyError: tg?.lastReplyError ?? null,
       pending: pending ? this.view(pending) : null,
       activity: this.activity.slice(0, 12),
     };
@@ -220,7 +263,7 @@ export class HeliosApp {
   }
 
   /** A trade call from a Telegram channel (or pasted by hand) becomes a pending proposal. */
-  async signal(text: string, channel: string, source: "telegram" | "pasted") {
+  async signal(text: string, channel: string, source: "telegram" | "pasted", origin: Proposal["origin"] = null) {
     const snap = await this.refresh();
     const parsed = parseSignal(text, [...snap.market.keys()], this.d.config.signalDefaultUsd);
     if (parsed === null) return { ok: false as const, reason: "Not a trade call" };
@@ -245,6 +288,7 @@ export class HeliosApp {
       channel,
       defaultSize: parsed.signal.defaultSize,
       drift: entryDrift(parsed.signal, asset.markPx),
+      origin,
     });
     this.note("signal", `${channel}: ${plan.headline}${plan.stopPx ? ` SL ${plan.stopPx}` : ""}`);
     this.broadcast("proposal", this.view(p));
@@ -252,10 +296,15 @@ export class HeliosApp {
   }
 
   async onChannelPost(post: ChannelPost): Promise<void> {
+    const origin = { chatId: post.chatId, messageId: post.messageId, kind: post.kind };
     try {
-      await this.signal(post.text, post.username ?? post.chatTitle, "telegram");
+      const r = await this.signal(post.text, post.username ?? post.chatTitle, "telegram", origin);
+      if (r.ok) this.tell(origin, { kind: "shown", headline: r.proposal.plan.headline, seconds: Math.round(this.d.config.proposalTtlMs / 1000) });
+      else if (r.reason !== "Not a trade call") this.tell(origin, { kind: "refused", reason: r.reason });
+      else if (post.kind === "private") this.tell(origin, { kind: "refused", reason: 'Not a trade call. Try "BTC long 0.001 SL 85000"' });
     } catch (err) {
       this.note("error", `signal from ${post.chatTitle}: ${(err as Error).message}`);
+      this.tell(origin, { kind: "refused", reason: (err as Error).message.slice(0, 120) });
     }
   }
 
@@ -270,20 +319,25 @@ export class HeliosApp {
       const ms = Date.now() - started;
       const signalToFillMs = Date.now() - t.proposal.createdAt;
       this.note("filled", `${plan.headline}: oid ${fill.oid}${fill.avgPx ? ` @ ${fill.avgPx}` : ""} in ${ms} ms`);
+      this.tell(t.proposal.origin, { kind: "filled", headline: plan.headline, status: fill.status, oid: fill.oid, avgPx: fill.avgPx, totalSz: fill.totalSz, triggerOids: fill.triggerOids, signalToFillMs });
       const res = { ok: true, plan, fill, ms, signalToFillMs, source: t.proposal.source };
       this.broadcast("fill", res);
       return res;
     } catch (err) {
       const hud = err instanceof HlError ? err.hud : (err as Error).message;
       this.note("rejected", `${plan.headline}: ${hud}`);
+      this.tell(t.proposal.origin, { kind: "rejected", headline: plan.headline, reason: hud });
       return { ok: false, reason: hud, plan };
     }
   }
 
   cancel(id: string) {
-    const ok = this.proposals.cancel(id);
-    if (ok) this.note("cancelled", "proposal cancelled");
-    return { ok };
+    const p = this.proposals.cancel(id);
+    if (p) {
+      this.note("cancelled", `${p.plan.headline}: cancelled, nothing sent`);
+      this.tell(p.origin, { kind: "cancelled", headline: p.plan.headline });
+    }
+    return { ok: p !== null };
   }
 
   async transcribe(pcm: Uint8Array): Promise<string> {

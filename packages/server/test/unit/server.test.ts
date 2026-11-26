@@ -38,7 +38,8 @@ test("proposals are single-use and expire", () => {
   const late = store.take(q.id);
   assert.equal(late.ok, false);
   const r = store.add({ plan, source: "voice", heard: "x", channel: null, defaultSize: false, drift: null });
-  assert.equal(store.cancel(r.id), true);
+  assert.equal(store.cancel(r.id)?.id, r.id);
+  assert.equal(store.cancel(r.id), null);
   assert.equal(store.take(r.id).ok, false);
 });
 

@@ -12,8 +12,9 @@ const llm = config.anthropicKey ? new IntentLlm(config.anthropicKey, config.anth
 const stt = new Whisper(config.whisperBin, config.whisperModel);
 
 let app: HeliosApp;
-const telegram = new TelegramChannel(config.telegramToken, config.telegramAllowedChats, (post) => void app.onChannelPost(post));
+const telegram = new TelegramChannel(config.telegramToken, config.telegramAllowedChats, (post) => void app.onChannelPost(post), config.telegramReplies);
 app = new HeliosApp({ config, hl, llm, stt, telegram });
+const stopTimers = app.startTimers();
 
 const server = createServer((req, res) => void app.handle(req, res));
 server.listen(config.port, config.host, () => {
@@ -27,6 +28,7 @@ server.listen(config.port, config.host, () => {
 
 const shutdown = () => {
   telegram.stop();
+  stopTimers();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 1500).unref();
 };

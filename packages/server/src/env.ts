@@ -55,6 +55,8 @@ export interface Config {
   telegramToken: string | null;
   /** Comma-separated channel ids or @handles allowed to propose orders. Empty = any channel the bot is in. */
   telegramAllowedChats: string | null;
+  /** Where Helios replies with outcomes: dm (private chats and groups), all (also channels), off. */
+  telegramReplies: "dm" | "all" | "off";
   staticDir: string;
 }
 
@@ -76,6 +78,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new Error("Helios only runs against Hyperliquid testnet (HL_NETWORK must be testnet)");
   }
   const whisperModel = get("WHISPER_MODEL");
+  const replies = (get("TELEGRAM_REPLIES") || "dm").toLowerCase();
+  if (replies !== "dm" && replies !== "all" && replies !== "off") throw new Error("TELEGRAM_REPLIES must be dm, all or off");
   return {
     port: Number(get("PORT") ?? 8787),
     host: get("HOST") ?? "127.0.0.1",
@@ -92,6 +96,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     signalDefaultUsd: Number(get("SIGNAL_DEFAULT_USD") ?? 20),
     telegramToken: get("TELEGRAM_BOT_TOKEN") || null,
     telegramAllowedChats: get("TELEGRAM_ALLOWED_CHATS") || null,
+    telegramReplies: replies as Config["telegramReplies"],
     staticDir: resolve(REPO_ROOT, "packages/glasses/dist"),
   };
 }
@@ -102,6 +107,6 @@ export function setupGaps(c: Config): string[] {
   if (!c.privateKey) gaps.push("HL_PRIVATE_KEY in packages/server/.env");
   if (!c.anthropicKey) gaps.push("ANTHROPIC_API_KEY (free-form speech)");
   if (!c.whisperModel || !existsSync(c.whisperModel)) gaps.push("WHISPER_MODEL path (voice)");
-  if (!c.telegramToken) gaps.push("TELEGRAM_BOT_TOKEN (Nick creates a bot with @BotFather and adds it to a channel)");
+  if (!c.telegramToken) gaps.push("TELEGRAM_BOT_TOKEN (create a bot with @BotFather, then DM it or add it to a channel)");
   return gaps;
 }

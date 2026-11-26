@@ -107,11 +107,19 @@ test("Telegram Bot API: missing token is Setup required, a bad token is rejected
   assert.deepEqual(bad.status, { state: "error", message: "TELEGRAM_BOT_TOKEN was rejected by Telegram" });
 });
 
-test("Telegram channel live", { skip: !config.telegramToken && "BLOCKED: TELEGRAM_BOT_TOKEN (Nick creates a bot with @BotFather and adds it to a channel)" }, async () => {
+test("Telegram bot live: getMe answers and long polling starts", { skip: !config.telegramToken && "BLOCKED: TELEGRAM_BOT_TOKEN (create a bot with @BotFather)" }, async () => {
   const ch = new TelegramChannel(config.telegramToken, config.telegramAllowedChats, () => {});
   await ch.start();
-  assert.equal(ch.status.state, "live");
+  assert.equal(ch.status.state, "live", JSON.stringify(ch.status));
+  console.log(`  bot ${(ch.status as { bot: string }).bot}`);
   ch.stop();
+});
+
+const testChat = process.env.TELEGRAM_TEST_CHAT;
+test("Telegram reply lands in a real chat", { skip: !(config.telegramToken && testChat) && "BLOCKED: TELEGRAM_BOT_TOKEN and TELEGRAM_TEST_CHAT (your chat id; DM the bot once and it tells you)" }, async () => {
+  const ch = new TelegramChannel(config.telegramToken, null, () => {});
+  const ok = await ch.reply(Number(testChat), 1, "Helios live test: replies reach this chat. Nothing was traded.");
+  assert.equal(ok, true, ch.lastReplyError ?? "");
 });
 
 test("whisper.cpp transcribes a spoken command", { skip: !config.whisperModel && "Setup required: WHISPER_MODEL" }, async () => {

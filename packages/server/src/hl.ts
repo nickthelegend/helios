@@ -1,7 +1,7 @@
 import { ExchangeClient, HttpTransport, InfoClient } from "@nktkas/hyperliquid";
 import { ApiRequestError } from "@nktkas/hyperliquid/api/exchange";
-import { privateKeyToAccount } from "viem/accounts";
 import type { AccountView, AssetInfo, OrderPlan, Position } from "@helios/core";
+import { exchangeRecovered, SignatureCheckError, short, verifyingWallet, type SigningStats } from "./signing.ts";
 
 /** Thin wrapper over the real Hyperliquid testnet API. No mocks, no fallbacks. */
 
@@ -26,10 +26,34 @@ export class HlError extends Error {
   }
 }
 
-/** Maps raw exchange errors to something a person can act on at a glance. */
-export function explainExchangeError(raw: string): string {
+export interface SignerContext {
+  /** Address of the signing key (account key or API wallet). */
+  signer: `0x${string}` | null;
+  /** Master account when the key is an API wallet; null when the key is the account. */
+  account: `0x${string}` | null;
+}
+
+/** "Setup required: fund testnet account 0x…" with the faucet rule. The address is in full so it can be copied. */
+export function fundLine(address: string): string {
+  return `Setup required: fund testnet account ${address} (faucet needs a mainnet deposit on that address)`;
+}
+
+/**
+ * Maps raw exchange errors to something a person can act on at a glance.
+ * For "does not exist" replies it uses the address Hyperliquid recovered from
+ * our signature to tell an unfunded account from a bad signature.
+ */
+export function explainExchangeError(raw: string, ctx: SignerContext = { signer: null, account: null }): string {
   if (/does not exist/i.test(raw)) {
-    return "Testnet account not funded: claim mock USDC at the testnet faucet (needs a mainnet deposit)";
+    const recovered = exchangeRecovered(raw);
+    const signer = ctx.signer?.toLowerCase() ?? null;
+    if (recovered && signer && recovered !== signer) {
+      return `Signature check failed: Hyperliquid recovered ${short(recovered)}, expected ${short(signer)}. Nothing was sent`;
+    }
+    if (ctx.account && signer && ctx.account.toLowerCase() !== signer) {
+      return `Setup required: approve API wallet ${ctx.signer} for ${short(ctx.account)} in the testnet app (More > API)`;
+    }
+    return fundLine(ctx.signer ?? recovered ?? "(signer)");
   }
   if (/insufficient margin/i.test(raw)) return "Not enough testnet margin";
   if (/reduce only/i.test(raw)) return "Position changed: nothing left to reduce";
@@ -45,18 +69,28 @@ export class Hyperliquid {
   readonly info: InfoClient;
   private readonly exchange: ExchangeClient | null;
   readonly signer: `0x${string}` | null;
+  /** Master account when the key is an approved API wallet. */
+  readonly accountAddress: `0x${string}` | null;
+  /** Local recovery checks done so far (every signature is recovered before it is sent). */
+  readonly signing: SigningStats = { signed: 0, lastRecovered: null };
 
-  constructor(privateKey: `0x${string}` | null) {
+  constructor(privateKey: `0x${string}` | null, accountAddress: `0x${string}` | null = null) {
     const transport = new HttpTransport({ isTestnet: true, timeout: 10_000 });
     this.info = new InfoClient({ transport });
+    this.accountAddress = accountAddress;
     if (privateKey) {
-      const wallet = privateKeyToAccount(privateKey);
+      const wallet = verifyingWallet(privateKey);
+      this.signing = wallet.stats;
       this.signer = wallet.address;
       this.exchange = new ExchangeClient({ transport, wallet });
     } else {
       this.signer = null;
       this.exchange = null;
     }
+  }
+
+  get ctx(): SignerContext {
+    return { signer: this.signer, account: this.accountAddress };
   }
 
   /** Perp universe with live mark prices, keyed by coin. */
@@ -131,8 +165,12 @@ export class Hyperliquid {
       throw new HlError(`Unexpected order status ${JSON.stringify(st)}`, "Unexpected exchange reply");
     } catch (err) {
       if (err instanceof HlError) throw err;
+      if (err instanceof SignatureCheckError || (err as Error).cause instanceof SignatureCheckError) {
+        const e = err instanceof SignatureCheckError ? err : ((err as Error).cause as SignatureCheckError);
+        throw new HlError(e.message, `${e.message.slice(0, 70)}. Nothing was sent`);
+      }
       const raw = err instanceof ApiRequestError ? err.message : (err as Error).message;
-      throw new HlError(raw, explainExchangeError(raw));
+      throw new HlError(raw, explainExchangeError(raw, this.ctx));
     }
   }
 }

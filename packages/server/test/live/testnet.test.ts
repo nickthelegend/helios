@@ -12,13 +12,13 @@ import { join } from "node:path";
 import { buildOpenPlan, buildSignalPlan, parseSignal } from "@helios/core";
 import { HeliosApp } from "../../src/app.ts";
 import { loadConfig } from "../../src/env.ts";
-import { HlError, Hyperliquid } from "../../src/hl.ts";
+import { fundLine, HlError, Hyperliquid } from "../../src/hl.ts";
 import { IntentLlm } from "../../src/llm.ts";
 import { Whisper } from "../../src/stt.ts";
 import { TelegramChannel } from "../../src/telegram.ts";
 
 const config = loadConfig();
-const hl = new Hyperliquid(config.privateKey);
+const hl = new Hyperliquid(config.privateKey, config.accountAddress);
 
 test("testnet market data: BTC and ETH listed with live marks", async () => {
   const market = await hl.market();
@@ -61,7 +61,8 @@ test("signed order reaches the testnet matching engine", { skip: !config.private
       // Hyperliquid recovers the signer from the signature: our own address
       // in the reply proves the action hash and EIP-712 signature were valid.
       assert.ok(err.message.toLowerCase().includes(hl.signer!.toLowerCase()), err.message);
-      assert.match(err.hud, /not funded/);
+      assert.equal(err.hud, fundLine(hl.signer!));
+      assert.equal(hl.signing.lastRecovered, hl.signer, "signature recovered locally before sending");
       console.log(`  BLOCKED (unfunded): exchange replied "${err.message}"`);
     } else {
       throw err;

@@ -7,7 +7,7 @@ import { Whisper } from "./stt.ts";
 import { TelegramChannel } from "./telegram.ts";
 
 const config = loadConfig();
-const hl = new Hyperliquid(config.privateKey);
+const hl = new Hyperliquid(config.privateKey, config.accountAddress);
 const llm = config.anthropicKey ? new IntentLlm(config.anthropicKey, config.anthropicModel) : null;
 const stt = new Whisper(config.whisperBin, config.whisperModel);
 

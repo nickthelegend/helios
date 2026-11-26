@@ -43,7 +43,7 @@ test("proposals are single-use and expire", () => {
 });
 
 test("exchange errors become HUD-sized lines", () => {
-  assert.match(explainExchangeError("User or API Wallet 0xabc does not exist."), /not funded/);
+  assert.match(explainExchangeError("User or API Wallet 0xabc does not exist."), /^Setup required: fund testnet account/);
   assert.match(explainExchangeError("Order could not immediately match against any resting orders. asset=3"), /liquidity/);
   assert.match(explainExchangeError("Order must have minimum value of $10."), /\$10/);
   assert.ok(explainExchangeError("x".repeat(300)).length <= 90);

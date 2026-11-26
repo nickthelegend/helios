@@ -289,8 +289,8 @@ export function resultLayout(r: ResultInput): Layout {
     page: "result",
     boxes: [
       header(r.ok ? "HELIOS · DONE" : "HELIOS · NOT SENT", "testnet"),
-      panel([r.title.toUpperCase(), ...r.lines.map(lensClean)].join("\n"), r.ok ? 4 : 3),
-      subline(" "),
+      // Six lines: room for a full 0x address plus the "nothing was filled" line.
+      panel([r.title.toUpperCase(), ...r.lines.map(lensClean)].join("\n"), r.ok ? 4 : 3, 200),
       footer("tap to go back"),
       captureBox(),
     ],

@@ -75,6 +75,11 @@ test("long messages wrap inside the panel instead of running off the lens", () =
   const panel = r.boxes.find((b) => b.name === "panel")!;
   assert.ok(panel.content.split("\n").length >= 4, panel.content);
   assert.ok(!panel.content.includes("..."), "fits without truncation");
+  const unfunded = resultLayout({ ok: false, title: "Rejected by Hyperliquid", lines: ["Setup required: fund testnet account 0x3DcFd39613C18b489aC3C69aBD950c4f0c6129cF (faucet needs a mainnet deposit on that address)", "nothing was filled"] });
+  assertFits(unfunded);
+  const up = unfunded.boxes.find((b) => b.name === "panel")!.content;
+  assert.match(up, /0x3DcFd39613C18b489aC3C69aBD950c4f0c6129cF/, "the full address is on the lens");
+  assert.match(up, /nothing was filled$/, "and so is the line that says nothing filled");
   const long = resultLayout({ ok: false, title: "x", lines: Array(10).fill("a fairly long line of words that keeps going and going") });
   assertFits(long);
   assert.ok(long.boxes.find((b) => b.name === "panel")!.content.endsWith("..."));

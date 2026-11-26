@@ -7,13 +7,15 @@ Helios puts the one thing a trader checks a hundred times a session (open positi
 - **Read:** equity, unrealised PnL and up to three positions on the 576 × 288 display, refreshed every 4 s from Hyperliquid testnet.
 - **Write by voice:** hold the temple, say *"close half the long"*, *"long 20 dollars of ETH"* or *"yes"*. Speech is transcribed by whisper.cpp on your own server; free-form phrases go to Claude Haiku and come back as a schema-checked intent.
 - **Write by tap:** swipe to pick a position; one tap proposes closing half of it. Every order shows on a confirm screen (exact size, side, worst price, notional, 30 s countdown). Tap or say "yes" to send, double-tap or say "no" to drop it.
-- **Telegram signals:** a trade call posted in a Telegram channel, e.g. `BTC long 0.01 SL 64000`, is parsed, priced against the live mark, and shown on the lens in big type with its stop-loss. A yes or a tap sends the entry plus a reduce-only SL/TP group to Hyperliquid testnet, and the order id and fill come back on the lens.
+- **Telegram signals, both ways:** a trade call posted in your signal channel or sent to your Helios bot in a DM, e.g. `BTC long 0.01 SL 64000`, is parsed, priced against the live mark, and shown on the lens in big type with its stop-loss. A yes or a tap sends the entry plus a reduce-only SL/TP group to Hyperliquid testnet; the order id and fill come back on the lens, and the bot replies under the original message with the outcome (filled with order ids and signal-to-fill time, rejected, skipped or expired).
 
 | Positions (live testnet data, watch mode) | Telegram signal card |
 |---|---|
 | ![positions](docs/screens/02b-positions-select-btc.png) | ![signal](docs/screens/03b-signal-card-eth-sl-tp.png) |
 | **Voice/typed order to confirm** | **Exchange reply on the lens** |
 | ![confirm](docs/screens/04-confirm-typed-order.png) | ![rejected](docs/screens/07-rejected-unfunded.png) |
+| **Setup required, with the address to fund** | **No mic input: the lens says what to do** |
+| ![setup](docs/screens/01-setup-fund-address.png) | ![mic](docs/screens/08-mic-unavailable.png) |
 
 Screens are captured from the official Even Hub simulator (`/api/screenshot/glasses`), unedited.
 
@@ -37,11 +39,12 @@ Nothing. This repository was created on Nov 25, 2026, during the build week, and
 |---|---|
 | G2 app in the official simulator (positions, select, confirm, signal card, result, setup notices) | Works. Screens in `docs/screens/` |
 | Live Hyperliquid testnet reads (marks, positions, PnL) | Works. Watch mode shows any testnet address |
-| Signed orders to Hyperliquid testnet (IOC entry, close, SL/TP `normalTpsl` group) | Reach the exchange with a valid signature; **rejected because the account is unfunded** |
+| Signed orders to Hyperliquid testnet (IOC entry, close, SL/TP `normalTpsl` group) | Every signature is recovered locally before sending, and the exchange's recovered address is checked on every rejection. They reach the exchange with a valid signature and are **rejected because the account is unfunded**: the lens says `Setup required: fund testnet account 0x3DcF…` |
 | Testnet funds | **BLOCKED.** The faucet only pays addresses that have deposited on Hyperliquid mainnet |
 | Local STT (whisper.cpp) and Claude intents | Work (live tests) |
-| Voice through the simulator | The simulator found no audio input device on the build Mac; voice is tested with recorded speech instead |
-| Telegram ingestion | Code and tests done; **BLOCKED** on `TELEGRAM_BOT_TOKEN` |
+| Voice through the simulator or the phone's "Hold to speak" | Built. The build Mac has no audio input device, so voice is tested with recorded speech; both paths show a clear "no microphone" state |
+| Telegram in (channel posts, allowlisted DMs/groups) and out (outcome replies, chat-id pairing) | Code and tests done; **BLOCKED** on `TELEGRAM_BOT_TOKEN` |
+| G2 display limits (container counts, image 288 × 144, names, brightness, glyph coverage) | Checked on every page by tests against the official Even Hub display docs |
 
 ## How it works
 
@@ -55,7 +58,7 @@ Nothing. This repository was created on Nov 25, 2026, during the build week, and
 - **packages/server**: Node 23.6+ runs the TypeScript directly. Holds the signing key, prices proposals, keeps them single-use for 30 s, and is the only process that talks to Hyperliquid. Missing credentials show as `Setup required: …` on the lens and the phone.
 - **packages/glasses**: the Even Hub web app. Text pages update in place (`textContainerUpgrade`); the signal card draws the order in large type on a canvas and sends it as two image containers, because the G2 font has one size.
 
-Safety: testnet only (`HL_NETWORK` other than `testnet` refuses to start), every order needs an explicit yes, closes are reduce-only, opens are capped (`HELIOS_MAX_NOTIONAL_USD`, default $1,000), Telegram posts are read from channels only and can be limited to an allowlist, and the key never reaches the glasses or the phone.
+Safety: testnet only (`HL_NETWORK` other than `testnet` refuses to start), every order needs an explicit yes, closes are reduce-only, opens are capped (`HELIOS_MAX_NOTIONAL_USD`, default $1,000), and the key never reaches the glasses or the phone. Every order signature is recovered locally and refused if it is not the configured signer. Telegram: channel posts can be limited to an allowlist, and private chats or groups are read only when `TELEGRAM_ALLOWED_CHATS` names them (an unlisted DM is only told its chat id). The server has no wildcard CORS: it answers only localhost, IP-literal or `HELIOS_PUBLIC_HOST` hosts, and refuses a POST from any other site, so a web page cannot confirm your pending order.
 
 ## Run it
 
@@ -79,20 +82,25 @@ Configuration (`packages/server/.env`, gitignored):
 | `HL_WATCH_ADDRESS` | Read-only mode without a key |
 | `ANTHROPIC_API_KEY` or `ANTHROPIC_ENV_FILE` | Free-form speech (common phrases work without it) |
 | `WHISPER_MODEL` | Voice |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHATS` | Telegram signals. The bot must be an admin of the channel |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHATS` | Telegram signals. Channel: add the bot as admin. DM: message the bot once, it replies with your chat id; add that id to `TELEGRAM_ALLOWED_CHATS` |
+| `TELEGRAM_REPLIES` | `dm` (default: reply under calls in DMs and groups), `all` (also in channels; needs "post messages"), `off` |
+| `HELIOS_PUBLIC_HOST`, `HELIOS_ALLOWED_ORIGINS` | Serving through a tunnel hostname, or a packaged `.ehpk` calling from another origin |
 | `SIGNAL_DEFAULT_USD` | Size for calls that name none (shown on the lens as "size: your default") |
 
 ### Funding the testnet account (needed for fills)
 
-1. Use an address that has deposited on Hyperliquid **mainnet**; the testnet faucet at https://app.hyperliquid-testnet.xyz/drip pays 1,000 mock USDC only to those.
-2. Claim, then in the testnet app create an API wallet for Helios and put its key in `HL_PRIVATE_KEY` and the account address in `HL_ACCOUNT_ADDRESS`.
-3. `pnpm test:live` then opens and closes a $12 ETH position and prints both order ids.
+The lens, the phone and the server log all name the address to fund. Two ways:
+
+- **Send mock USDC to the Helios signer.** From any funded testnet account, send 100 mock USDC (Send / USDC transfer in https://app.hyperliquid-testnet.xyz) to the address shown. Nothing to reconfigure.
+- **Or use your own account.** With an address that has deposited on Hyperliquid **mainnet**, claim 1,000 mock USDC at https://app.hyperliquid-testnet.xyz/drip, create an API wallet for Helios in the testnet app, put its key in `HL_PRIVATE_KEY` and your address in `HL_ACCOUNT_ADDRESS`.
+
+Then `pnpm test:live` opens and closes a $12 ETH position and prints both order ids.
 
 ## Gestures
 
 | Page | Tap | Double tap | Swipe | Hold |
 |---|---|---|---|---|
-| Positions | propose close 50 % | exit | pick position | speak |
+| Positions | propose close 50 % | exit | pick position | speak (or "Hold to speak" on the phone) |
 | Confirm / signal | **send** | cancel | | speak "yes" / "no" |
 | Result | back | back | | |
 

@@ -218,7 +218,7 @@ export class Controller {
     this.pcm = [];
     const ok = await this.mic(true);
     if (!ok) {
-      return this.go({ kind: "result", ok: false, title: "Mic unavailable", lines: ["Type the command on the phone instead"], at: Date.now() });
+      return this.go({ kind: "result", ok: false, title: "Mic unavailable", lines: ["No mic input here. Use Hold to speak on the phone, or type"], at: Date.now() });
     }
     this.resumeAfterVoice = this.page.kind === "confirm" ? this.page.p : null;
     this.go({ kind: "listening", since: Date.now() });

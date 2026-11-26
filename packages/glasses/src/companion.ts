@@ -1,6 +1,7 @@
 import { fmtSignedUsd, fmtUsd, SCREEN_H, SCREEN_W, type Layout } from "@helios/core";
 import type { Controller } from "./controller.ts";
 import { drawBanner, type Lens } from "./lens.ts";
+import { PhoneMic } from "./phonemic.ts";
 
 /**
  * The phone side of Helios: a live mirror of the lens, the controls a judge
@@ -27,6 +28,7 @@ export function mountCompanion(root: HTMLElement, ctl: Controller, lens: Lens) {
     <div class="brand"><span class="mark">${SUN}</span><span>Helios</span></div>
     <div class="pills"><span class="pill" id="glasses">no glasses</span><span class="pill on">testnet</span></div>
   </header>
+  <div class="offline" id="offline" role="alert" hidden></div>
   <main>
     <section class="lens-card">
       <div class="lens-frame"><div class="lens" id="lens" role="img" aria-label="Glasses display preview"></div></div>
@@ -41,7 +43,9 @@ export function mountCompanion(root: HTMLElement, ctl: Controller, lens: Lens) {
 
     <section class="card">
       <h2>Say it</h2>
-      <p class="hint">Hold the temple and speak, or type what you would say.</p>
+      <p class="hint">Hold the temple and speak. No glasses mic? Hold the button below, or type.</p>
+      <button type="button" id="talk" class="talk" aria-describedby="talk-err">Hold to speak</button>
+      <p id="talk-err" class="err talk-err" role="status"></p>
       <form id="cmd" class="row">
         <input id="cmd-text" autocomplete="off" placeholder="close half the long" aria-label="Command" />
         <button type="submit" class="primary">Send</button>
@@ -109,6 +113,44 @@ export function mountCompanion(root: HTMLElement, ctl: Controller, lens: Lens) {
     if (why) err.textContent = why;
   });
 
+  const talk = $<HTMLButtonElement>("talk");
+  const talkErr = $("talk-err");
+  const mic = new PhoneMic();
+  let holding = false;
+  const why = PhoneMic.unavailable();
+  if (why) talkErr.textContent = why;
+  const down = async (e: Event) => {
+    e.preventDefault();
+    if (holding) return;
+    holding = true;
+    talkErr.textContent = "";
+    talk.classList.add("live");
+    talk.textContent = "Listening… release to send";
+    ctl.phoneListenStart();
+    try {
+      await mic.start();
+    } catch (err) {
+      holding = false;
+      talk.classList.remove("live");
+      talk.textContent = "Hold to speak";
+      talkErr.textContent = (err as Error).message;
+      await ctl.phoneListenEnd(null, (err as Error).message);
+    }
+  };
+  const up = async () => {
+    if (!holding) return;
+    holding = false;
+    talk.classList.remove("live");
+    talk.textContent = "Hold to speak";
+    const pcm = await mic.stop();
+    await ctl.phoneListenEnd(pcm.byteLength > 3200 ? pcm : null, pcm.byteLength > 3200 ? null : "Too short: hold while you speak");
+  };
+  talk.addEventListener("pointerdown", (e) => void down(e));
+  talk.addEventListener("pointerup", () => void up());
+  talk.addEventListener("pointerleave", () => void up());
+  talk.addEventListener("pointercancel", () => void up());
+  talk.addEventListener("contextmenu", (e) => e.preventDefault());
+
   // ---------------------------------------------------------------- lens mirror
 
   const fit = () => {
@@ -147,9 +189,15 @@ export function mountCompanion(root: HTMLElement, ctl: Controller, lens: Lens) {
     const s = ctl.state;
     const tg = $("tg");
     const t = s?.telegram;
+    const replies = s?.telegramReplies === "all" ? "replies in chats and channels" : s?.telegramReplies === "off" ? "replies off" : "replies in DMs and groups";
     if (!t) tg.innerHTML = "";
-    else if (t.state === "live") tg.innerHTML = `<span class="dot live"></span>Listening as ${esc(t.bot)}${t.lastPostAt ? ` · last post ${new Date(t.lastPostAt).toLocaleTimeString()}` : ""}`;
-    else if (t.state === "setup") tg.innerHTML = `<span class="dot"></span><span class="setup">${esc(t.message)}</span>`;
+    else if (t.state === "live")
+      tg.innerHTML = `<span class="dot live"></span><span>Listening as ${esc(t.bot)} · ${replies}${t.lastPostAt ? ` · last call ${new Date(t.lastPostAt).toLocaleTimeString()}` : ""}${
+        s?.telegramReplyError ? `<br><span class="err">Last reply failed: ${esc(s.telegramReplyError)}</span>` : ""
+      }</span>`;
+    else if (t.state === "setup")
+      tg.innerHTML = `<span class="dot"></span><span><span class="setup">${esc(t.message)}</span>
+        <ol class="steps"><li>In Telegram, message @BotFather: <code>/newbot</code></li><li>Put the token in <code>TELEGRAM_BOT_TOKEN</code> and restart Helios</li><li>DM your bot: it replies with your chat id for <code>TELEGRAM_ALLOWED_CHATS</code></li></ol></span>`;
     else if (t.state === "error") tg.innerHTML = `<span class="dot err"></span><span class="err">${esc(t.message)}</span>`;
     else tg.innerHTML = `<span class="dot"></span>Connecting to Telegram…`;
 
@@ -165,7 +213,31 @@ export function mountCompanion(root: HTMLElement, ctl: Controller, lens: Lens) {
           <div><span>Positions</span><b>${a ? a.positions.length : "–"}</b></div>
         </div>
         <p class="mono">${esc(short(s.address))}${s.explorer ? ` · <a href="${esc(s.explorer)}" target="_blank" rel="noreferrer">explorer</a>` : ""}</p>
-        ${s.unfunded ? `<p class="warn">Not funded. The testnet faucet (<a href="${esc(s.faucet)}" target="_blank" rel="noreferrer">drip</a>) only pays addresses that have deposited on Hyperliquid mainnet. Orders reach the exchange and are rejected until then.</p>` : ""}`;
+        ${
+          s.funding
+            ? `<div class="fund"><b>Setup required: fund testnet account</b>
+              <div class="addr"><code id="fund-addr">${esc(s.funding.address)}</code><button type="button" id="copy-addr">Copy</button></div>
+              <p>Claim mock USDC at the <a href="${esc(s.funding.faucet)}" target="_blank" rel="noreferrer">testnet faucet</a> with this address, or send it some from a funded testnet account. The faucet only pays addresses that have deposited on Hyperliquid mainnet. Until then orders are signed, sent and rejected.</p></div>`
+            : ""
+        }
+        ${s.signing ? `<p class="mono">${s.signing.checked} signature${s.signing.checked === 1 ? "" : "s"} recovered locally before sending${s.signing.lastRecovered ? ` · last ${esc(short(s.signing.lastRecovered))}` : ""}</p>` : ""}`;
+    const copy = root.querySelector<HTMLButtonElement>("#copy-addr");
+    copy?.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(s!.funding!.address);
+        copy.textContent = "Copied";
+      } catch {
+        const r = document.createRange();
+        r.selectNodeContents($("fund-addr"));
+        getSelection()?.removeAllRanges();
+        getSelection()?.addRange(r);
+        copy.textContent = "Selected";
+      }
+    });
+
+    const off = $("offline");
+    off.hidden = !ctl.offline;
+    off.textContent = ctl.offline ? `Can't reach the Helios server (${ctl.offline}). Start it with pnpm start; retrying every 4 s.` : "";
 
     const setup = $("setup");
     const gaps = s?.setup ?? [];

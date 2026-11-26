@@ -38,6 +38,8 @@ export class Controller {
   private ticker: number | null = null;
   private poller: number | null = null;
   private busy = false;
+  /** Set while the server cannot be reached; the phone shows it as a banner. */
+  offline: string | null = null;
   onChange: () => void = () => {};
   /** Ask the host to start or stop the mic. Set by main.ts when running on glasses. */
   mic: (on: boolean) => Promise<boolean> = async () => false;
@@ -53,7 +55,8 @@ export class Controller {
   start(): void {
     void this.refresh();
     this.poller = window.setInterval(() => {
-      if (this.page.kind === "home") void this.refresh();
+      // Keep retrying while the server is unreachable, so the lens recovers on its own.
+      if (this.page.kind === "home" || (this.page.kind === "notice" && this.offline)) void this.refresh();
     }, 4000);
     this.ticker = window.setInterval(() => this.tick(), 1000);
     try {
@@ -112,11 +115,10 @@ export class Controller {
     if (s && s.mode === "setup") {
       return noticeLayout("Setup required", ["HL_PRIVATE_KEY or HL_WATCH_ADDRESS", "in packages/server/.env", "Helios reads Hyperliquid testnet only"]);
     }
-    if (s && s.unfunded && !s.account?.positions.length) {
-      const sig = s.signer ? `${s.signer.slice(0, 6)}…${s.signer.slice(-4)}` : "";
+    if (s && s.funding && !s.account?.positions.length) {
       return noticeLayout(
-        "Testnet account not funded",
-        [`${sig} has no mock USDC yet.`, "Claim it at app.hyperliquid-testnet.xyz/drip", "(the faucet needs a mainnet deposit)", "hold ● speak still works"],
+        "Setup required: fund testnet account",
+        [s.funding.address, "Faucet: app.hyperliquid-testnet.xyz/drip", "(it pays only addresses with a mainnet deposit)", "Orders are signed and sent; Hyperliquid rejects them"],
         "hold ● speak   tap: refresh   2x exit",
       );
     }
@@ -150,10 +152,13 @@ export class Controller {
   async refresh(): Promise<void> {
     try {
       this.state = await api.state();
+      if (this.offline && this.page.kind === "notice") this.page = { kind: "home" };
+      this.offline = null;
       const n = this.state.account?.positions.length ?? 0;
       this.selected = Math.min(this.selected, Math.max(0, n - 1));
       if (this.state.pending && this.page.kind === "home") this.page = { kind: "confirm", p: this.state.pending };
     } catch (err) {
+      this.offline = (err as Error).message;
       if (this.page.kind === "home") {
         this.page = { kind: "notice", title: "Can't reach Helios", lines: [(err as Error).message, "Start it with: pnpm start"] };
       }
@@ -217,6 +222,22 @@ export class Controller {
     }
     this.resumeAfterVoice = this.page.kind === "confirm" ? this.page.p : null;
     this.go({ kind: "listening", since: Date.now() });
+  }
+
+  /** Voice from the phone's own microphone: same lens pages and server path as the glasses mic. */
+  phoneListenStart(): void {
+    if (this.busy || this.page.kind === "listening") return;
+    this.resumeAfterVoice = this.page.kind === "confirm" ? this.page.p : null;
+    this.go({ kind: "listening", since: Date.now() });
+  }
+
+  async phoneListenEnd(pcm: Uint8Array | null, error: string | null): Promise<void> {
+    if (this.page.kind !== "listening") return;
+    if (!pcm) {
+      this.resumeAfterVoice = null;
+      return this.go({ kind: "result", ok: false, title: "Mic unavailable", lines: [error ?? "No audio", "Type the command instead"], at: Date.now() });
+    }
+    await this.run(() => api.voice(pcm, this.selectedCoin), null);
   }
 
   audio(chunk: Uint8Array): void {

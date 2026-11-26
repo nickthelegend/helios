@@ -29,9 +29,13 @@ export interface StateView {
   account: AccountView | null;
   setup: string[];
   unfunded: boolean;
+  funding: { address: string; line: string; faucet: string } | null;
+  signing: { checked: number; lastRecovered: string | null } | null;
   faucet: string;
   explorer: string | null;
   telegram: TelegramStatus;
+  telegramReplies: "dm" | "all" | "off";
+  telegramReplyError: string | null;
   pending: PendingView | null;
   activity: Array<{ at: number; kind: string; text: string }>;
 }

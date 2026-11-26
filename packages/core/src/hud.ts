@@ -1,4 +1,4 @@
-import { getTextWidth, pxTruncate } from "@evenrealities/pretext";
+import { getAdvW, getTextWidth, pxTruncate } from "@evenrealities/pretext";
 import type { AccountView, OrderPlan, Position } from "./types.ts";
 import { fmtPct, fmtPx, fmtSignedUsd, fmtSize, fmtUsd } from "./format.ts";
 
@@ -52,6 +52,53 @@ export interface Layout {
 
 const SPACE_W = getTextWidth(" ");
 
+/** Official Even Hub limits (hub.evenrealities.com/docs/build/display). */
+export const LIMITS = {
+  textContainers: 8,
+  imageContainers: 4,
+  containers: 12,
+  nameChars: 16,
+  createChars: 1000,
+  upgradeChars: 2000,
+  imageMaxW: 288,
+  imageMaxH: 144,
+  imageMin: 20,
+  border: 5,
+  radius: 10,
+  pad: 32,
+  textColor: 4,
+} as const;
+
+/** Close-enough stand-ins for characters the firmware font lacks. */
+const SUBST: Record<string, string> = { "`": "'", "✔": "ok", "✓": "ok", "❌": "x", "✗": "x", "⚠": "!", "➡": "→", "\t": " " };
+
+/** True when the G2 firmware font (with its fallbacks) has a glyph for this character. */
+export function hasGlyph(ch: string): boolean {
+  return getAdvW(ch.codePointAt(0)!) > 0;
+}
+
+/**
+ * Drops characters the G2 font cannot draw (the firmware drops them silently,
+ * which shifts aligned columns), after mapping a few common ones to stand-ins.
+ * Keeps spacing, so it is safe on pre-aligned lines.
+ */
+export function lensSafe(text: string): string {
+  let out = "";
+  for (const ch of text) {
+    if (ch === "\n" || ch === " ") {
+      out += ch;
+      continue;
+    }
+    for (const c of SUBST[ch] ?? ch) if (c.codePointAt(0)! >= 32 && hasGlyph(c)) out += c;
+  }
+  return out;
+}
+
+/** lensSafe for untrusted one-line text (speech, Telegram posts, exchange errors): also collapses spaces. */
+export function lensClean(text: string): string {
+  return lensSafe(text.replace(/\s+/g, " ")).replace(/ {2,}/g, " ").trim();
+}
+
 /** Inner text width of a box, minus a small guard so a line never wraps by one pixel. */
 export function innerWidth(b: Pick<TextBox, "w" | "pad" | "border">): number {
   return b.w - 2 * (b.pad + b.border) - 6;
@@ -76,7 +123,7 @@ export function center(text: string, width: number): string {
 /** Word-wraps each paragraph to the pixel width, then caps the line count (last line gets "..."). */
 export function fit(text: string, width: number, maxLines = 99): string {
   const out: string[] = [];
-  for (const para of text.split("\n")) {
+  for (const para of lensSafe(text).split("\n")) {
     if (getTextWidth(para) <= width) {
       out.push(para);
       continue;
@@ -109,7 +156,7 @@ function captureBox(): TextBox {
 
 function header(left: string, right: string): TextBox {
   const b: TextBox = { id: 1, name: "hdr", x: 0, y: 0, w: SCREEN_W, h: 36, color: 3, border: 0, radius: 0, pad: 4, content: "" };
-  b.content = spread(left, right, innerWidth(b));
+  b.content = spread(lensSafe(left), lensSafe(right), innerWidth(b));
   return b;
 }
 
@@ -204,7 +251,7 @@ export function thinkingLayout(heard: string | null): Layout {
     boxes: [
       header("HELIOS", "working"),
       panel(`\n${center(heard ? "reading order…" : "transcribing…", SCREEN_W - 50)}`, 3),
-      subline(heard ? `heard "${heard}"` : " "),
+      subline(heard ? `heard "${lensClean(heard)}"` : " "),
       footer("one moment"),
       captureBox(),
     ],
@@ -224,7 +271,7 @@ export function confirmLayout(plan: OrderPlan, heard: string | null, secondsLeft
     boxes: [
       header("CONFIRM ORDER", `${Math.max(0, Math.ceil(secondsLeft))}s`),
       panel(lines),
-      subline(heard ? `heard "${heard}"` : "from tap"),
+      subline(heard ? `heard "${lensClean(heard)}"` : "from tap"),
       footer("tap = YES    2x = NO    hold: say yes"),
       captureBox(),
     ],
@@ -242,7 +289,7 @@ export function resultLayout(r: ResultInput): Layout {
     page: "result",
     boxes: [
       header(r.ok ? "HELIOS · DONE" : "HELIOS · NOT SENT", "testnet"),
-      panel([r.title.toUpperCase(), ...r.lines].join("\n"), r.ok ? 4 : 3),
+      panel([r.title.toUpperCase(), ...r.lines.map(lensClean)].join("\n"), r.ok ? 4 : 3),
       subline(" "),
       footer("tap to go back"),
       captureBox(),
@@ -252,7 +299,7 @@ export function resultLayout(r: ResultInput): Layout {
 
 /** Setup-required and error notices. Never hides what is missing. */
 export function noticeLayout(title: string, lines: string[], hint = "tap to retry   2x exit"): Layout {
-  const b = panel([title.toUpperCase(), ...lines].join("\n"), 4, 200);
+  const b = panel([title.toUpperCase(), ...lines.map(lensClean)].join("\n"), 4, 200);
   return {
     page: "notice",
     boxes: [header("HELIOS", "testnet"), b, footer(hint), captureBox()],
@@ -297,7 +344,7 @@ export function signalLayout(c: SignalCard): Layout {
   return {
     page: "signal",
     boxes: [
-      header(`TELEGRAM · ${c.channel}`, `${Math.max(0, Math.ceil(c.secondsLeft))}s`),
+      header(`TELEGRAM · ${lensClean(c.channel) || "channel"}`, `${Math.max(0, Math.ceil(c.secondsLeft))}s`),
       riskBox,
       footer('say "yes" or tap = SEND    2x = SKIP'),
       captureBox(),

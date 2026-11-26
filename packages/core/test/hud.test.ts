@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getTextWidth, measureTextWrap } from "@evenrealities/pretext";
-import { confirmLayout, homeLayout, innerWidth, layoutSignature, listeningLayout, noticeLayout, resultLayout, spread, SCREEN_H, SCREEN_W, type Layout } from "../src/hud.ts";
+import { getTextWidth } from "@evenrealities/pretext";
+import { confirmLayout, homeLayout, innerWidth, layoutSignature, lensClean, lensSafe, listeningLayout, noticeLayout, resultLayout, signalLayout, spread, thinkingLayout } from "../src/hud.ts";
+import { assertFits } from "./fits.ts";
 import { buildClosePlan } from "../src/order.ts";
 import { fmtPct, fmtPx, fmtSignedUsd, fmtUsd } from "../src/format.ts";
 import type { AccountView, Position } from "../src/types.ts";
@@ -15,27 +16,6 @@ const account: AccountView = {
   withdrawable: 9000,
   positions: [pos("BTC", "long", "0.01", 58000, 59191, 11.91), pos("ETH", "short", "0.2", 3500, 3412.37, 17.53), pos("SOL", "long", "1.37", 150, 142.12, -10.8), pos("HYPE", "long", "3", 20, 21, 3)],
 };
-
-/** Every layout must stay on screen, obey SDK limits, and never wrap a line it did not mean to. */
-function assertFits(l: Layout) {
-  const captures = l.boxes.filter((b) => b.capture);
-  assert.equal(captures.length, 1, "exactly one event-capture container");
-  assert.ok(l.boxes.length <= 8, "at most 8 text containers");
-  const ids = new Set(l.boxes.map((b) => b.id));
-  assert.equal(ids.size, l.boxes.length, "unique container ids");
-  for (const b of l.boxes) {
-    assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= SCREEN_W && b.y + b.h <= SCREEN_H, `${b.name} on screen`);
-    assert.ok(b.name.length <= 16, `${b.name} name <= 16 chars`);
-    assert.ok(b.content.length > 0 && b.content.length <= 1000, `${b.name} content length`);
-    assert.ok(b.color >= 0 && b.color <= 4);
-    if (b.capture) continue;
-    const inner = b.w - 2 * (b.pad + b.border);
-    const lines = b.content.split("\n");
-    const m = measureTextWrap(b.content, inner);
-    assert.equal(m.lineCount, lines.length, `${b.name} does not soft-wrap: ${JSON.stringify(b.content)}`);
-    assert.ok(m.height <= b.h - 2 * (b.pad + b.border) + 2, `${b.name} text height ${m.height} fits ${b.h}`);
-  }
-}
 
 test("formatters", () => {
   assert.equal(fmtPx(59191.4), "59,191");
@@ -106,4 +86,27 @@ test("signature changes only when geometry changes", () => {
   assert.equal(layoutSignature(a), layoutSignature(b));
   assert.notEqual(layoutSignature(a), layoutSignature(listeningLayout(0)));
   assert.ok(innerWidth({ w: 576, pad: 4, border: 0 }) < 576);
+});
+
+test("text the firmware font cannot draw is mapped or dropped, never sent", () => {
+  assert.equal(lensSafe("✓ done `x`"), "ok done 'x'");
+  assert.equal(lensClean("  🟢🚀 #ETH   long  "), "#ETH long");
+  assert.equal(lensSafe("▶ BTC  ·  ≈ $12"), "▶ BTC  ·  ≈ $12", "supported symbols and alignment spaces are kept");
+  const heard = "🚀 close half the long ✓";
+  assertFits(thinkingLayout(heard));
+  const plan = buildClosePlan(account.positions[0]!, { index: 3, name: "BTC", szDecimals: 5, maxLeverage: 40, markPx: 59191 }, 0.5);
+  const c = confirmLayout(plan, heard, 12);
+  assertFits(c);
+  assert.match(c.boxes.find((b) => b.name === "sub")!.content, /heard "close half the long ok"/);
+  assertFits(resultLayout({ ok: false, title: "Rejected ❌", lines: ["⚠️ exchange said no 📉"] }));
+  assertFits(noticeLayout("Setup required", ["fund testnet account 0x3DcFd39613C18b489aC3C69aBD950c4f0c6129cF ✅"]));
+});
+
+test("signal card obeys the image limits with an emoji-heavy channel name", () => {
+  const plan = buildClosePlan(account.positions[1]!, { index: 4, name: "ETH", szDecimals: 4, maxLeverage: 25, markPx: 3412.37 }, 1);
+  const l = signalLayout({ channel: "🚀🚀 Alpha 📈 Calls", plan, stopPx: null, takePx: null, defaultSize: true, drift: null, secondsLeft: 30 });
+  assertFits(l);
+  assert.match(l.boxes[0]!.content, /^TELEGRAM · Alpha Calls\s+30s$/);
+  const only = signalLayout({ channel: "🚀📈", plan, stopPx: null, takePx: null, defaultSize: true, drift: null, secondsLeft: 30 });
+  assert.match(only.boxes[0]!.content, /^TELEGRAM · channel/);
 });

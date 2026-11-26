@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { buildSignalPlan, entryDrift, parseSignal } from "../src/signal.ts";
 import { signalLayout, SCREEN_W } from "../src/hud.ts";
 import type { AssetInfo, Signal } from "../src/types.ts";
+import { assertFits } from "./fits.ts";
 
 const COINS = ["BTC", "ETH", "SOL", "HYPE"];
 const BTC: AssetInfo = { index: 3, name: "BTC", szDecimals: 5, maxLeverage: 40, markPx: 65210 };
@@ -103,4 +104,5 @@ test("entry drift and the signal card layout", () => {
   assert.match(l.boxes[1]!.content, /SL 64,000/);
   assert.match(l.boxes[1]!.content, /entry drift \+0.3%/);
   assert.equal(l.boxes.filter((b) => b.capture).length, 1);
+  assertFits(l);
 });

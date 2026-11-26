@@ -348,9 +348,18 @@ export class HeliosApp {
 
   async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://localhost");
-    res.setHeader("access-control-allow-origin", "*");
-    res.setHeader("access-control-allow-headers", "content-type");
-    res.setHeader("access-control-allow-methods", "GET,POST,OPTIONS");
+    const origin = typeof req.headers.origin === "string" ? req.headers.origin : null;
+    const refused = checkRequest(req.method ?? "GET", req.headers.host ?? "", origin, this.d.config);
+    if (refused) {
+      this.log(`[refused] ${req.method} ${url.pathname} host=${req.headers.host ?? "-"} origin=${origin ?? "-"}: ${refused}`);
+      return json(res, 403, { error: refused });
+    }
+    if (origin && this.d.config.allowedOrigins.includes(origin.toLowerCase())) {
+      res.setHeader("access-control-allow-origin", origin);
+      res.setHeader("vary", "origin");
+      res.setHeader("access-control-allow-headers", "content-type");
+      res.setHeader("access-control-allow-methods", "GET,POST,OPTIONS");
+    }
     if (req.method === "OPTIONS") return void res.writeHead(204).end();
     try {
       if (url.pathname.startsWith("/api/")) return await this.api(req, res, url);
@@ -433,6 +442,30 @@ export class HeliosApp {
       res.end("Setup required: run `pnpm build` to build the glasses app");
     }
   }
+}
+
+const LOCAL_HOST = /^(localhost|[a-z0-9-]+\.localhost|127\.\d+\.\d+\.\d+|\d+\.\d+\.\d+\.\d+|\[[0-9a-f:.]+\])(:\d+)?$/i;
+
+/**
+ * The server holds the signing key, so it only answers requests it can trust:
+ *  - Host must be localhost, an IP literal (LAN use with the glasses) or a
+ *    name in HELIOS_PUBLIC_HOST. This stops DNS-rebinding pages.
+ *  - A browser request that carries an Origin must come from the server's own
+ *    origin or HELIOS_ALLOWED_ORIGINS. No wildcard CORS: another site cannot
+ *    read the pending order id or confirm it.
+ * Returns the refusal reason, or null when the request may proceed.
+ */
+export function checkRequest(method: string, host: string, origin: string | null, c: Pick<Config, "publicHosts" | "allowedOrigins">): string | null {
+  const h = host.toLowerCase();
+  const name = h.replace(/:\d+$/, "");
+  if (!h || !(LOCAL_HOST.test(h) || c.publicHosts.includes(name) || c.publicHosts.includes(h))) {
+    return "Host not allowed. Set HELIOS_PUBLIC_HOST to serve Helios under this name";
+  }
+  if (!origin) return null;
+  const o = origin.toLowerCase();
+  if (o === `http://${h}` || o === `https://${h}` || c.allowedOrigins.includes(o)) return null;
+  if (method === "GET" || method === "HEAD") return null; // no CORS header is sent, so the page cannot read the reply
+  return "Cross-origin request refused. Add the origin to HELIOS_ALLOWED_ORIGINS if it is yours";
 }
 
 function json(res: ServerResponse, code: number, body: unknown): void {

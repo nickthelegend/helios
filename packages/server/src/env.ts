@@ -57,9 +57,14 @@ export interface Config {
   telegramAllowedChats: string | null;
   /** Where Helios replies with outcomes: dm (private chats and groups), all (also channels), off. */
   telegramReplies: "dm" | "all" | "off";
+  /** Extra Host names accepted besides localhost and IP literals (e.g. a tunnel hostname). */
+  publicHosts: string[];
+  /** Cross-origin callers allowed (e.g. a packaged .ehpk WebView). Same-origin always works. */
+  allowedOrigins: string[];
   staticDir: string;
 }
 
+const list = (v: string | undefined) => (v ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
 const isHexKey = (v: string | undefined): v is `0x${string}` => !!v && /^0x[0-9a-fA-F]{64}$/.test(v);
 const isAddr = (v: string | undefined): v is `0x${string}` => !!v && /^0x[0-9a-fA-F]{40}$/.test(v);
 
@@ -97,6 +102,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     telegramToken: get("TELEGRAM_BOT_TOKEN") || null,
     telegramAllowedChats: get("TELEGRAM_ALLOWED_CHATS") || null,
     telegramReplies: replies as Config["telegramReplies"],
+    publicHosts: list(get("HELIOS_PUBLIC_HOST")),
+    allowedOrigins: list(get("HELIOS_ALLOWED_ORIGINS")),
     staticDir: resolve(REPO_ROOT, "packages/glasses/dist"),
   };
 }

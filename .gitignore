@@ -7,3 +7,5 @@ dist/
 *.ehpk
 .DS_Store
 tmp/
+film/beats/
+film/out/

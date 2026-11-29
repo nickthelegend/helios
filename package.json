@@ -14,7 +14,8 @@
     "test:live": "pnpm --filter @helios/server test:live",
     "start": "pnpm --filter @helios/server start",
     "typecheck": "pnpm -r typecheck",
-    "simulate": "evenhub-simulator http://localhost:8787 --automation-port 9898"
+    "simulate": "evenhub-simulator http://localhost:8787 --automation-port 9898",
+    "film": "node scripts/record-beats.mjs && python3 film/cut.py && cd film/out/hf && npx --yes hyperframes@0.9.106 render -o ../helios-film.mp4"
   },
   "devDependencies": {
     "@evenrealities/evenhub-simulator": "0.9.5",

@@ -1,0 +1,15 @@
+{
+  "n1": "This is a live trading account on Hyperliquid testnet, on Even Realities G2 glasses. Three open positions, and their profit and loss, every four seconds.",
+  "n2": "In a trading session you check this a hundred times. And when your signal channel posts a trade, you copy the numbers by hand while the price moves. Helios makes both a glance and a word.",
+  "n4": "It is signed, checked, and sent to Hyperliquid. This test account has no funds yet, and the exchange says so. Nothing was filled, and the glasses name the account to fund.",
+  "n5": "Now a trade call, the way a Telegram channel posts it. It lands on the lens in big type, priced at the live mark, with its stop loss and take profit. A yes sends the entry and a reduce only stop group.",
+  "n6": "A call with its stop on the wrong side never reaches the glasses. A double tap drops any order. Nothing is sent without a yes.",
+  "n7": "The key stays on your server, never on the glasses or the phone. Helios. Read it at a glance, act in a word.",
+  "c1": "Long thirty dollars of ETH.",
+  "c2": "Close half the long.",
+  "n3a": "Say the order.",
+  "n3b": "Speech is transcribed on your own server, and the exact order comes up first: the size, the worst price, the dollar value, and thirty seconds to decide. One tap sends it.",
+  "n4f": "It is signed, checked, and sent to Hyperliquid testnet. It filled. The order ID and the fill price are on the lens.",
+  "n4c": "Then close half the long. Reduce only, one tap, filled.",
+  "n5t": "Now a real Telegram call, sent to my Helios bot. It lands on the lens in big type, priced at the live mark, with its stop loss. A yes sends the entry and a reduce only stop group, and the bot answers under the call."
+}

@@ -3,7 +3,7 @@
 Event: https://dorahacks.io/hackathon/even-realities/detail
 Deadline: **Nov 29, 2026, 23:59 Dubai (19:59 UTC)**. Build week Nov 23–29.
 
-> Before submitting, Nick: follow `docs/NICK.md` (fund the testnet signer, add a Telegram bot token, push, record). Until a fill and a real Telegram call have happened, keep the "Status" section below as it is; do not edit it to claim fills. Rules re-check: on Nov 26 the DoraHacks page showed a human-verification wall to automated fetches, so the rules here are as read on Nov 25; open the page once before submitting.
+> Before submitting, Nick: follow `docs/NICK.md` (fund the testnet signer, add a Telegram bot token, run `pnpm film`, upload, submit). The repo is public. Until a fill and a real Telegram call have happened, keep the "Status" section below as it is; do not edit it to claim fills. Rules re-read on the event page on Nov 29, 07:10 UTC (tracks, judging weights, submission requirements unchanged).
 
 ## Project name
 Helios
@@ -32,10 +32,10 @@ The key stays on the user's Helios server, never on the phone or the glasses. Ev
 - Simulator only; no G2 hardware.
 
 ## Demo video
-(link, up to 3 min, simulator footage)
+(Nick's upload of `film/out/helios-film.mp4`; 1:42, official Even Hub simulator, live Hyperliquid testnet. Made by `pnpm film` from the real app: no staged frames)
 
 ## Repository
-(GitHub link after Nick pushes)
+https://github.com/nickthelegend/helios
 
 ## What existed before Nov 23
 Nothing. The repository was created on Nov 25, 2026. It uses the Even Hub SDK, simulator and pretext font metrics, the `@nktkas/hyperliquid` SDK, viem, the Anthropic SDK and whisper.cpp unchanged (listed in the README).

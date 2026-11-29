@@ -96,6 +96,19 @@ The lens, the phone and the server log all name the address to fund. Two ways:
 
 Then `pnpm test:live` opens and closes a $12 ETH position and prints both order ids.
 
+## The demo film
+
+`pnpm film` records every beat from the real app (the Helios server, the official Even Hub simulator, Hyperliquid
+testnet), then cuts and renders `film/out/helios-film.mp4` with [HyperFrames](https://github.com/heygen-com/hyperframes).
+
+- `scripts/record-beats.mjs` drives the simulator through its automation API and saves the lens and phone frames as they were. It also writes what the exchange answered to `film/beats/beats.json`.
+- `film/cut.py` picks the voice lines from that file. "Filled" is spoken only if Hyperliquid filled the order, and the Telegram line only if the message came from Telegram.
+- Frames are trimmed or held, never edited.
+- The voice is local Chatterbox. The spoken commands are recorded audio sent to `/api/voice`, because the build Mac has no microphone.
+- The music is synthesized by `film/music.py`.
+
+How Helios scores against the event's rubric, and why: [docs/JUDGE.md](docs/JUDGE.md).
+
 ## Gestures
 
 | Page | Tap | Double tap | Swipe | Hold |

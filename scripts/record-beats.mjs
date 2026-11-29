@@ -115,10 +115,16 @@ function recorder(dir) {
       });
       lines.push(`file ${list.at(-1).f}`);
       await writeFile(join(dir, `${name}.ffconcat`), lines.join("\n") + "\n");
-      await run("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-i", `${name}.ffconcat`, "-vf", "fps=30,format=yuv420p", "-c:v", "libx264", "-crf", "16", `${name}.mp4`], dir);
+      await encode(name, dir);
     }
     return { lensFrames: lens.length, phoneFrames: phone.length };
   };
+}
+// The lens PNGs are RGBA (lit pixels opaque, the rest transparent): put them on black, as the G2 shows them.
+export function encode(name, dir) {
+  const vf = name === "lens" ? "[1:v][0:v]overlay=shortest=1,fps=30,format=yuv420p" : "[0:v]fps=30,format=yuv420p";
+  const inputs = name === "lens" ? ["-f", "concat", "-i", `${name}.ffconcat`, "-f", "lavfi", "-i", "color=black:s=576x288:r=30"] : ["-f", "concat", "-i", `${name}.ffconcat`];
+  return run("ffmpeg", ["-y", "-loglevel", "error", ...inputs, "-filter_complex", vf, "-c:v", "libx264", "-crf", "16", `${name}.mp4`], dir);
 }
 function run(cmd, args, cwd) {
   return new Promise((res, rej) => {
@@ -141,12 +147,23 @@ async function session(env, fn) {
   }
 }
 
+// Seconds since the current beat started, for the cut: when a command was spoken, when the lens was tapped.
+let beatT0 = 0;
+let marks = {};
+const mark = (k) => (marks[k] = +((Date.now() - beatT0) / 1000).toFixed(2));
+const tap = async (action) => {
+  mark(action);
+  await input(action);
+};
+
 async function beat(name, fn) {
   const dir = join(OUT, name);
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
   log(`beat ${name}`);
   const done = recorder(dir);
+  beatT0 = Date.now();
+  marks = {};
   let result;
   try {
     result = await fn();
@@ -156,11 +173,12 @@ async function beat(name, fn) {
   await sleep(2500);
   const frames = await done();
   log(`  ${JSON.stringify(result).slice(0, 300)}`);
-  return { name, at: new Date().toISOString(), ...frames, result };
+  return { name, at: new Date().toISOString(), ...frames, marks, result };
 }
 
 async function voiceOrType(file, text) {
   const pcm = join(ROOT, "film", "voice", file);
+  mark(existsSync(pcm) ? "voice" : "typed");
   if (existsSync(pcm)) return { via: "voice (recorded command sent to /api/voice)", ...(await fetch(`${BASE}/api/voice`, { method: "POST", body: await readFile(pcm) }).then((r) => r.json())) };
   return { via: "typed on the phone page", ...(await api("/api/intent", { text })) };
 }
@@ -205,9 +223,9 @@ try {
           out.push(
             await beat("order", async () => {
               await sleep(2500);
-              const p = await voiceOrType("long-eth.pcm", "long 20 dollars of ETH");
+              const p = await voiceOrType("long-eth.pcm", "long 30 dollars of ETH");
               await sleep(4500);
-              await input("click");
+              await tap("click");
               return { funded, proposal: p, outcome: await waitResult() };
             }),
           );
@@ -217,30 +235,42 @@ try {
               await sleep(3000);
               const p = await voiceOrType("close-half.pcm", "close half the long");
               await sleep(4500);
-              await input("click");
+              await tap("click");
               return { proposal: p, outcome: await waitResult() };
             }),
           );
         if (want("signal"))
           out.push(
             await beat("signal", async () => {
-              if (s0.telegram?.state === "listening" || s0.telegram?.state === "ok") {
-                log("  >>> Send this to your Helios bot in Telegram now: BTC long 0.001 SL 80000  (waiting up to 3 min)");
+              let tg = s0.telegram?.state;
+              for (let i = 0; i < 20 && tg === "connecting"; i++) {
+                await sleep(500);
+                tg = (await api("/api/state")).telegram?.state;
+              }
+              if (tg === "live") {
+                // A stop 4 % under the live BTC testnet mark, so the call is valid for a long.
+                const mids = await (await fetch("https://api.hyperliquid-testnet.xyz/info", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "allMids" }) })).json();
+                const sl = Math.round((Number(mids.BTC) * 0.96) / 100) * 100;
+                log(`  >>> Send this to your Helios bot in Telegram now:  BTC long 0.001 SL ${sl}   (waiting up to 3 min)`);
                 const t = Date.now();
                 let p = null;
                 while (Date.now() - t < 180_000 && !p) {
                   const s = await api("/api/state");
-                  if (s.pending?.source === "telegram") p = s.pending;
+                  if (s.pending?.source === "telegram") {
+                    p = s.pending;
+                    mark("signal");
+                  }
                   else await sleep(500);
                 }
                 if (!p) return { telegram: "no message arrived in 3 min" };
                 await sleep(5000);
-                await input("click");
+                await tap("click");
                 return { via: "telegram", proposal: p, outcome: await waitResult() };
               }
+              mark("signal");
               const p = await api("/api/signal", { text: "ETH long $25 SL 1600 TP 1800" });
               await sleep(5500);
-              await input("click");
+              await tap("click");
               return { via: "pasted test post (no TELEGRAM_BOT_TOKEN)", proposal: p, outcome: await waitResult() };
             }),
           );
@@ -248,11 +278,12 @@ try {
           out.push(
             await beat("refuse", async () => {
               await sleep(2000);
+              mark("badStop");
               const bad = await api("/api/signal", { text: "BTC long @ 65000 SL 66000" });
               await sleep(3500);
               const p = await api("/api/intent", { text: "long 20 dollars of SOL" });
               await sleep(4000);
-              await input("double_click");
+              await tap("double_click");
               await sleep(2000);
               return { badStop: bad, cancelled: p?.proposal?.id ?? p?.id ?? null };
             }),

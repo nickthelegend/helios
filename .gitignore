@@ -9,3 +9,5 @@ dist/
 tmp/
 film/beats/
 film/out/
+film/sheet*.png
+film/*.log

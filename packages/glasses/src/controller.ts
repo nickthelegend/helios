@@ -101,7 +101,7 @@ export class Controller {
             secondsLeft: left,
           });
         }
-        return confirmLayout(p.p.plan, p.p.heard, left);
+        return confirmLayout(p.p.plan, p.p.heard, left, p.p.source);
       }
       case "result":
         return resultLayout(p);

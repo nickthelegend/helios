@@ -63,6 +63,10 @@ test("confirm, listening, result and notice layouts fit", () => {
   assertFits(c);
   assert.match(c.boxes[0]!.content, /CONFIRM ORDER\s+30s/);
   assert.match(c.boxes[1]!.content, /CLOSE 50% OF BTC LONG\nSELL 0.005 BTC · reduce-only/);
+  assert.match(c.boxes[2]!.content, /^heard "close half the long"/);
+  const typed = confirmLayout(plan, "close half the long", 29.2, "typed");
+  assertFits(typed);
+  assert.match(typed.boxes[2]!.content, /^typed "close half the long"/);
   assertFits(listeningLayout(1.25));
   assertFits(resultLayout({ ok: true, title: "Filled", lines: ["sold 0.005 BTC @ 59,180", "oid 41234567890"] }));
   assertFits(resultLayout({ ok: false, title: "Rejected", lines: ["a very long exchange error message that would otherwise run off the edge of the glasses"] }));

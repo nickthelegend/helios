@@ -258,7 +258,9 @@ export function thinkingLayout(heard: string | null): Layout {
   };
 }
 
-export function confirmLayout(plan: OrderPlan, heard: string | null, secondsLeft: number): Layout {
+/** `source` says how the command arrived, so a typed line is never labelled as heard. */
+export function confirmLayout(plan: OrderPlan, heard: string | null, secondsLeft: number, source: "voice" | "typed" | "tap" | string = "voice"): Layout {
+  const said = !heard ? "from tap" : source === "voice" ? `heard "${lensClean(heard)}"` : `typed "${lensClean(heard)}"`;
   const w = SCREEN_W - 16 - 2 * 12 - 6;
   const lines = [
     plan.headline.toUpperCase(),
@@ -271,7 +273,7 @@ export function confirmLayout(plan: OrderPlan, heard: string | null, secondsLeft
     boxes: [
       header("CONFIRM ORDER", `${Math.max(0, Math.ceil(secondsLeft))}s`),
       panel(lines),
-      subline(heard ? `heard "${lensClean(heard)}"` : "from tap"),
+      subline(said),
       footer("tap = YES    2x = NO    hold: say yes"),
       captureBox(),
     ],

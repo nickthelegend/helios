@@ -73,3 +73,13 @@ Phone companion (headless Chrome over CDP, Nov 26): at 375 px and 768 px `scroll
 - A real Telegram call and the reply under it: needs `TELEGRAM_BOT_TOKEN` (DM the bot, or add it to a channel as admin).
 - Voice through the simulator, the phone's "Hold to speak", or glasses: needs a mic input (AirPods or an iPhone as Continuity mic work for the simulator; this Mac has none).
 - Event rules re-check: on Nov 26 the DoraHacks page answered automated fetches with a human-verification wall, so the event rules quoted in HACKATHON_SUBMISSION_FORM.md are the ones read from the page on Nov 25.
+
+## Nov 29, 2026 re-run
+
+- `pnpm test`: 56 pass, 0 fail. These now include checks that a typed command is labelled "typed" and that the page after a yes says "sending to Hyperliquid".
+- `pnpm film` ran end to end against Hyperliquid testnet and the official simulator:
+  - `read`: watch mode on a public testnet account with BTC, SOL and ETH open.
+  - `order`: the recorded command "Long 30 dollars of ETH." was transcribed by whisper.cpp as `Long 30 dollars of ETH.`, priced, confirmed by a simulator tap and **rejected by Hyperliquid: account unfunded**.
+  - `signal`: a pasted test post was rejected the same way.
+  - `refuse`: the stop on the wrong side was refused by the server, and a double tap cancelled the order.
+  - Every process the run started was stopped.

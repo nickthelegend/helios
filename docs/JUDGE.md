@@ -67,5 +67,10 @@ fill a real order from a Telegram call). Not 9: no glasses, and voice is still n
 | No hardware | G2 | nobody today |
 | No public repo, no film | push; film | Claude (today) |
 
-## The film (judged separately, see research/films/helios/)
-Judged after each cut in `research/films/helios/JUDGE-FILM.md`.
+## The film (`pnpm film`, 1:42)
+Cut 1 was rendered and judged, then re-cut. The review found three product bugs, all fixed and tested: the lens said
+"transcribing…" after a yes, it labelled typed commands as heard, and the funded close would have been under
+Hyperliquid's $10 minimum.
+
+- **Film as it stands: 6.5.** It is honest, clean and starts on the live product, but its climax is "rejected, nothing filled".
+- **After steps 1–3: about 8.5.** It shows real fills and a real Telegram message, with no re-edit: `film/cut.py` picks its lines from what the exchange and Telegram actually answered.

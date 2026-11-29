@@ -103,6 +103,9 @@ test("text the firmware font cannot draw is mapped or dropped, never sent", () =
   assert.equal(lensSafe("▶ BTC  ·  ≈ $12"), "▶ BTC  ·  ≈ $12", "supported symbols and alignment spaces are kept");
   const heard = "🚀 close half the long ✓";
   assertFits(thinkingLayout(heard));
+  const sending = thinkingLayout(null, true);
+  assertFits(sending);
+  assert.match(sending.boxes[1]!.content, /sending to Hyperliquid/);
   const plan = buildClosePlan(account.positions[0]!, { index: 3, name: "BTC", szDecimals: 5, maxLeverage: 40, markPx: 59191 }, 0.5);
   const c = confirmLayout(plan, heard, 12);
   assertFits(c);

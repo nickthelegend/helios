@@ -25,7 +25,7 @@ import type { Lens } from "./lens.ts";
 type Page =
   | { kind: "home" }
   | { kind: "listening"; since: number }
-  | { kind: "thinking"; heard: string | null }
+  | { kind: "thinking"; heard: string | null; sending?: boolean }
   | { kind: "confirm"; p: PendingView }
   | { kind: "result"; ok: boolean; title: string; lines: string[]; at: number }
   | { kind: "notice"; title: string; lines: string[] };
@@ -87,7 +87,7 @@ export class Controller {
       case "listening":
         return listeningLayout((Date.now() - p.since) / 1000);
       case "thinking":
-        return thinkingLayout(p.heard);
+        return thinkingLayout(p.heard, p.sending);
       case "confirm": {
         const left = (p.p.expiresAt - Date.now()) / 1000;
         if (p.p.source === "telegram" || p.p.source === "pasted") {
@@ -301,8 +301,8 @@ export class Controller {
 
   private async send(p: PendingView): Promise<void> {
     this.busy = true;
-    this.page = { kind: "thinking", heard: null };
-    this.lens.render(thinkingLayout(null));
+    this.page = { kind: "thinking", heard: null, sending: true };
+    this.lens.render(thinkingLayout(null, true));
     try {
       const r: ConfirmReply = await api.confirm(p.id);
       if (r.ok && r.fill) {

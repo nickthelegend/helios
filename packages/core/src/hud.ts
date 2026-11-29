@@ -245,12 +245,14 @@ export function listeningLayout(seconds: number): Layout {
   };
 }
 
-export function thinkingLayout(heard: string | null): Layout {
+/** `sending` is the moment after a yes: the signed order is on its way to Hyperliquid. */
+export function thinkingLayout(heard: string | null, sending = false): Layout {
+  const what = sending ? "sending to Hyperliquid…" : heard ? "reading order…" : "transcribing…";
   return {
     page: "thinking",
     boxes: [
-      header("HELIOS", "working"),
-      panel(`\n${center(heard ? "reading order…" : "transcribing…", SCREEN_W - 50)}`, 3),
+      header("HELIOS", sending ? "sending" : "working"),
+      panel(`\n${center(what, SCREEN_W - 50)}`, 3),
       subline(heard ? `heard "${lensClean(heard)}"` : " "),
       footer("one moment"),
       captureBox(),
